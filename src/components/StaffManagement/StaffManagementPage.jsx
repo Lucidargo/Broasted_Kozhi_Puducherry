@@ -169,8 +169,31 @@ export default function StaffManagementPage({ onToggleSidebar }) {
   const [studioTab, setStudioTab] = useState('roles');
   const [studioLaunchKey, setStudioLaunchKey] = useState(0);
 
-  // Delete confirmation modal
+  // Delete confirmation & status lockout safeguard
   const [deleteConfirmStaff, setDeleteConfirmStaff] = useState(null);
+  const [statusWarning, setStatusWarning] = useState('');
+
+  const handleSafeToggleStatus = (staff) => {
+    if (staff.status === 'Active') {
+      if (currentUser?.id === staff.id) {
+        setStatusWarning('Protected: You cannot set your currently signed-in account to On Leave.');
+        setTimeout(() => setStatusWarning(''), 4000);
+        return;
+      }
+      const activeLoginsCount = (staffList || []).filter(
+        (s) => s.status === 'Active' && s.canLogin !== false && Boolean(s.username) && Boolean(s.password)
+      ).length;
+      const targetHasLogin =
+        staff.canLogin !== false && Boolean(staff.username) && Boolean(staff.password);
+      if (targetHasLogin && activeLoginsCount <= 1) {
+        setStatusWarning('Protected: Keep at least one Active login account so you are never locked out.');
+        setTimeout(() => setStatusWarning(''), 4000);
+        return;
+      }
+    }
+    setStatusWarning('');
+    toggleStaffStatus(staff.id);
+  };
 
   const defaultRoleName = staffRoles[0]?.name || 'Counter Assistant';
   const defaultShiftName = staffShifts[0]?.name || 'Morning Shift';
@@ -468,6 +491,22 @@ export default function StaffManagementPage({ onToggleSidebar }) {
         </div>
       </div>
 
+      {statusWarning && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-between gap-3 shadow-sm animate-fadeSlideUp shrink-0">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+            <span>{statusWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusWarning('')}
+            className="text-amber-700 hover:text-amber-950 p-1 rounded-lg cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* ── Symmetrical KPI Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         <div className="bg-white px-4 py-3.5 rounded-2xl border border-bk-gold/25 border-l-4 border-l-indigo-600 shadow-sm flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
@@ -687,7 +726,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                     {/* Interactive Status Pill */}
                     <button
                       type="button"
-                      onClick={() => toggleStaffStatus(staff.id)}
+                      onClick={() => handleSafeToggleStatus(staff)}
                       title="Click to toggle duty status"
                       className={`inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase px-2.5 py-1 rounded-full border transition active:scale-95 shrink-0 cursor-pointer ${
                         isActive
@@ -815,7 +854,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                 <div className="px-5 py-3 bg-[#fffcf7] border-t border-bk-gold/20 flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => toggleStaffStatus(staff.id)}
+                    onClick={() => handleSafeToggleStatus(staff)}
                     className="flex items-center gap-1.5 text-xs font-extrabold text-bk-charcoal/75 hover:text-bk-charcoal bg-white hover:bg-amber-50 border border-bk-gold/35 px-3 py-1.5 rounded-xl transition active:scale-95 cursor-pointer"
                   >
                     {isActive ? (

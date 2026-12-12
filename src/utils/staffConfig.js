@@ -205,3 +205,21 @@ export function authenticateStaffMember(staffList = [], usernameInput = '', pass
   return { ok: true, staff: account };
 }
 
+export const DEFAULT_RECOVERY_PHONE = '9894846478';
+export const DEFAULT_ADMIN_USER = 'admin';
+export const DEFAULT_ADMIN_PASS = 'bk@2024';
+
+export function normalizePhoneDigits(val = '') {
+  const digits = String(val || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function isRecoveryPhoneMatch(phoneInput = '', storePhone = '') {
+  const cleanInput = normalizePhoneDigits(phoneInput);
+  if (cleanInput.length !== 10) return false;
+  if (cleanInput === DEFAULT_RECOVERY_PHONE) return true;
+  const cleanStore = normalizePhoneDigits(storePhone);
+  return cleanStore.length === 10 && cleanInput === cleanStore;
+}
+
+

@@ -7,6 +7,8 @@ import {
   DEFAULT_STAFF_ROLES,
   DEFAULT_STAFF_SHIFTS,
   normalizeStaffList,
+  DEFAULT_ADMIN_USER,
+  DEFAULT_ADMIN_PASS,
 } from '../utils/staffConfig';
 
 const BillingContext = createContext(null);
@@ -609,6 +611,48 @@ export function BillingProvider({ children }) {
     );
   }, []);
 
+  const recoverMasterAccess = useCallback(() => {
+    let recovered = null;
+    setStaffList((prev) => {
+      const safePrev = Array.isArray(prev) && prev.length > 0 ? prev : INITIAL_STAFF;
+      const targetIdx = safePrev.findIndex(
+        (s) =>
+          s.id === 'st-1' ||
+          String(s.username || '').trim().toLowerCase() === DEFAULT_ADMIN_USER ||
+          String(s.role || '').toLowerCase().includes('manager')
+      );
+      const idxToActivate = targetIdx >= 0 ? targetIdx : 0;
+      return safePrev.map((s, idx) => {
+        if (idx !== idxToActivate) return s;
+        const nextMember = {
+          ...s,
+          status: 'Active',
+          canLogin: true,
+          username: s.username?.trim() || DEFAULT_ADMIN_USER,
+          password: s.password || DEFAULT_ADMIN_PASS,
+        };
+        recovered = nextMember;
+        return nextMember;
+      });
+    });
+    const fallbackUser = recovered || {
+      id: 'st-1',
+      name: 'Admin Manager',
+      username: DEFAULT_ADMIN_USER,
+      role: 'Store Manager',
+      shift: 'Morning Shift',
+    };
+    const nextCurrent = {
+      id: fallbackUser.id,
+      name: fallbackUser.name,
+      username: fallbackUser.username || DEFAULT_ADMIN_USER,
+      role: fallbackUser.role || 'Store Manager',
+      shift: fallbackUser.shift || 'Morning Shift',
+    };
+    setCurrentUser(nextCurrent);
+    return nextCurrent;
+  }, []);
+
   const saveStaffRole = useCallback((roleInput) => {
     const cleanName = String(roleInput?.name || '').trim();
     if (!cleanName) return null;
@@ -684,7 +728,7 @@ export function BillingProvider({ children }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.1',
+      version: '1.0.2',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -1087,6 +1131,7 @@ export function BillingProvider({ children }) {
     updateStaffMember,
     deleteStaffMember,
     toggleStaffStatus,
+    recoverMasterAccess,
     saveStaffRole,
     deleteStaffRole,
     saveStaffShift,

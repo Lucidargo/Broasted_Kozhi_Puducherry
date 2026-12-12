@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   Eye,
   EyeOff,
@@ -8,16 +8,28 @@ import {
   RotateCcw,
   ShieldCheck,
   ArrowRight,
+  ArrowLeft,
   CheckCircle2,
+  Phone,
+  KeyRound,
+  Copy,
+  Check,
+  Unlock,
 } from 'lucide-react';
 import { useBilling } from '../context/BillingContext';
-import { authenticateStaffMember } from '../utils/staffConfig';
+import {
+  authenticateStaffMember,
+  isRecoveryPhoneMatch,
+  normalizePhoneDigits,
+  DEFAULT_ADMIN_USER,
+  DEFAULT_ADMIN_PASS,
+} from '../utils/staffConfig';
 import logo1 from '../assets/Logo/Logo_1.png';
 
 const REMEMBER_KEY = 'bk_remember_user';
 
 export default function LoginPage({ onLogin }) {
-  const { storeSettings, staffList, setCurrentUser } = useBilling();
+  const { storeSettings, staffList, setCurrentUser, recoverMasterAccess } = useBilling();
   const displayStoreName = (storeSettings?.storeName || 'Broasted Kozhi').trim();
   const formattedAddress = (storeSettings?.address || '')
     .split(/\r?\n/)
@@ -57,6 +69,7 @@ export default function LoginPage({ onLogin }) {
   });
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
+  const [errorReason, setErrorReason] = useState('');
   const [shakeError, setShakeError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
@@ -65,14 +78,41 @@ export default function LoginPage({ onLogin }) {
   const [animKey, setAnimKey] = useState(0);
   const [spinReplay, setSpinReplay] = useState(false);
 
+  // Emergency / Master Recovery via Phone Number
+  const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'recovery'
+  const [recoveryPhone, setRecoveryPhone] = useState('');
+  const [recoveryPass, setRecoveryPass] = useState('');
+  const [showRecoveryPass, setShowRecoveryPass] = useState(true);
+  const [copiedDefault, setCopiedDefault] = useState(false);
+  const recoveryPassInputRef = useRef(null);
+
+  const phoneDigitsCount = normalizePhoneDigits(recoveryPhone).length;
+  const phoneVerified = isRecoveryPhoneMatch(recoveryPhone, storeSettings?.phone);
+
+  const openRecoveryMode = () => {
+    setError('');
+    setErrorReason('');
+    setRecoveryPhone('');
+    setRecoveryPass('');
+    setShowRecoveryPass(true);
+    setAuthMode('recovery');
+  };
+
+  const backToSignIn = () => {
+    setError('');
+    setErrorReason('');
+    setAuthMode('signin');
+  };
+
   const triggerReplay = () => {
     setSpinReplay(true);
     setAnimKey((k) => k + 1);
     setTimeout(() => setSpinReplay(false), 550);
   };
 
-  const triggerError = (msg) => {
+  const triggerError = (msg, reason = '') => {
     setError(msg);
+    setErrorReason(reason);
     setShakeError(true);
     setTimeout(() => setShakeError(false), 450);
   };
@@ -80,8 +120,9 @@ export default function LoginPage({ onLogin }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     setError('');
+    setErrorReason('');
     if (!username.trim() || !password) {
-      triggerError('Please enter both username and password.');
+      triggerError('Please enter both username and password.', 'missing');
       return;
     }
     setLoading(true);
@@ -113,9 +154,66 @@ export default function LoginPage({ onLogin }) {
         }, 420);
       } else {
         setLoading(false);
-        triggerError(auth.message || 'Invalid username or password. Please try again.');
+        triggerError(auth.message || 'Invalid username or password. Please try again.', auth.reason || 'invalid');
       }
     }, 520);
+  };
+
+  const handleRecoveryPhoneChange = (val) => {
+    const digitsOnly = String(val || '').replace(/\D/g, '');
+    const cleanPhone =
+      digitsOnly.length > 10 && digitsOnly.startsWith('91')
+        ? digitsOnly.slice(2, 12)
+        : digitsOnly.slice(0, 10);
+
+    setRecoveryPhone(cleanPhone);
+    setError('');
+    setErrorReason('');
+    if (isRecoveryPhoneMatch(cleanPhone, storeSettings?.phone)) {
+      setRecoveryPass(DEFAULT_ADMIN_PASS);
+      setShowRecoveryPass(true);
+      setTimeout(() => {
+        recoveryPassInputRef.current?.focus();
+      }, 120);
+    } else if (recoveryPass) {
+      setRecoveryPass('');
+    }
+  };
+
+  const handleRecoverySubmit = (e) => {
+    e.preventDefault();
+    setError('');
+    setErrorReason('');
+
+    if (!phoneVerified) {
+      triggerError('Please enter the registered owner recovery phone number.', 'recovery');
+      return;
+    }
+
+    const enteredPass = recoveryPass || DEFAULT_ADMIN_PASS;
+    if (enteredPass !== DEFAULT_ADMIN_PASS) {
+      triggerError('Password does not match the revealed default password.', 'recovery');
+      return;
+    }
+
+    setLoading(true);
+    setTimeout(() => {
+      const recovered = recoverMasterAccess();
+      const cleanUser = recovered?.username || DEFAULT_ADMIN_USER;
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBER_KEY, cleanUser);
+        }
+      } catch {
+        // ignore
+      }
+      setSignedInName(recovered?.name || 'Admin Manager');
+      setLoginSuccess(true);
+      localStorage.setItem('bk_auth', '1');
+      setTimeout(() => {
+        onLogin();
+      }, 450);
+    }, 450);
   };
 
   return (
@@ -168,182 +266,434 @@ export default function LoginPage({ onLogin }) {
           </button>
         </div>
 
-        {/* Center Sign-In Box */}
-        <div className="w-full max-w-[390px] mx-auto my-auto py-8">
-          <div
-            className="mb-7 animate-login-left"
-            style={{ animationDelay: '70ms' }}
-          >
-            <h2 className="text-3xl font-black text-bk-charcoal tracking-tight">
-              Sign In
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1.5">
-              Please enter your credentials to access your store terminal.
-            </p>
-          </div>
-
-          <form
-            onSubmit={handleSubmit}
-            className={`space-y-4 ${shakeError ? 'animate-shake' : ''}`}
-            noValidate
-          >
-            {/* Username Field */}
-            <div
-              className="animate-login-left"
-              style={{ animationDelay: '130ms' }}
-            >
-              <label
-                htmlFor="login-username"
-                className="block text-xs font-bold text-bk-charcoal/80 mb-1.5"
+        {/* Center Sign-In / Owner Phone Recovery Box */}
+        <div className="w-full max-w-[390px] mx-auto my-auto py-6">
+          {authMode === 'signin' ? (
+            <div key="signin-pane" className="animate-fadeSlideUp">
+              <div
+                className="mb-7 animate-login-left"
+                style={{ animationDelay: '70ms' }}
               >
-                Username / Staff ID
-              </label>
-              <div className="relative flex items-center">
-                <User
-                  size={17}
-                  className={`absolute left-3.5 transition-colors duration-200 pointer-events-none ${
-                    focusedField === 'username' ? 'text-bk-red' : 'text-gray-400'
-                  }`}
-                />
-                <input
-                  id="login-username"
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onFocus={() => setFocusedField('username')}
-                  onBlur={() => setFocusedField(null)}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="Enter your Username / Staff ID"
-                  className="w-full border border-gray-200 rounded-xl pl-10 pr-4 py-3 text-sm font-medium text-bk-charcoal bg-white shadow-2xs outline-none focus:border-bk-red focus:ring-4 focus:ring-bk-red/10 transition-all placeholder:text-gray-400"
-                />
+                <h2 className="text-3xl font-black text-bk-charcoal tracking-tight">
+                  Sign In
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-500 mt-1.5">
+                  Please enter your credentials to access your store terminal.
+                </p>
               </div>
-            </div>
 
-            {/* Password Field */}
-            <div
-              className="animate-login-left"
-              style={{ animationDelay: '190ms' }}
-            >
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-bold text-bk-charcoal/80 mb-1.5"
+              <form
+                onSubmit={handleSubmit}
+                className={`space-y-4 ${shakeError ? 'animate-shake' : ''}`}
+                noValidate
               >
-                Password / PIN
-              </label>
-              <div className="relative flex items-center">
-                <Lock
-                  size={17}
-                  className={`absolute left-3.5 transition-colors duration-200 pointer-events-none ${
-                    focusedField === 'password' ? 'text-bk-red' : 'text-gray-400'
-                  }`}
-                />
-                <input
-                  id="login-password"
-                  type={showPass ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onFocus={() => setFocusedField('password')}
-                  onBlur={() => setFocusedField(null)}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="Enter your password"
-                  className="w-full border border-gray-200 rounded-xl pl-10 pr-11 py-3 text-sm font-medium text-bk-charcoal bg-white shadow-2xs outline-none focus:border-bk-red focus:ring-4 focus:ring-bk-red/10 transition-all placeholder:text-gray-400"
-                />
+                {/* Username Field */}
+                <div
+                  className="animate-login-left"
+                  style={{ animationDelay: '130ms' }}
+                >
+                  <label
+                    htmlFor="login-username"
+                    className="block text-xs font-bold text-bk-charcoal/80 mb-1.5"
+                  >
+                    Username / Staff ID
+                  </label>
+                  <div className="relative flex items-center">
+                    <User
+                      size={17}
+                      className={`absolute left-3.5 transition-colors duration-200 pointer-events-none ${
+                        focusedField === 'username' ? 'text-bk-red' : 'text-gray-400'
+                      }`}
+                    />
+                    <input
+                      id="login-username"
+                      type="text"
+                      autoComplete="username"
+                      value={username}
+                      onFocus={() => setFocusedField('username')}
+                      onBlur={() => setFocusedField(null)}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                        setError('');
+                        setErrorReason('');
+                      }}
+                      placeholder="Enter your Username / Staff ID"
+                      className="w-full border border-gray-200 rounded-xl pl-10 pr-4 py-3 text-sm font-medium text-bk-charcoal bg-white shadow-2xs outline-none focus:border-bk-red focus:ring-4 focus:ring-bk-red/10 transition-all placeholder:text-gray-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Password Field */}
+                <div
+                  className="animate-login-left"
+                  style={{ animationDelay: '190ms' }}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-xs font-bold text-bk-charcoal/80"
+                    >
+                      Password / PIN
+                    </label>
+                    <button
+                      type="button"
+                      onClick={openRecoveryMode}
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-bk-red hover:text-bk-red-dark hover:underline transition cursor-pointer"
+                    >
+                      <Phone size={11} />
+                      <span>Phone Recovery / Unlock</span>
+                    </button>
+                  </div>
+                  <div className="relative flex items-center">
+                    <Lock
+                      size={17}
+                      className={`absolute left-3.5 transition-colors duration-200 pointer-events-none ${
+                        focusedField === 'password' ? 'text-bk-red' : 'text-gray-400'
+                      }`}
+                    />
+                    <input
+                      id="login-password"
+                      type={showPass ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={password}
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField(null)}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setError('');
+                        setErrorReason('');
+                      }}
+                      placeholder="Enter your password"
+                      className="w-full border border-gray-200 rounded-xl pl-10 pr-11 py-3 text-sm font-medium text-bk-charcoal bg-white shadow-2xs outline-none focus:border-bk-red focus:ring-4 focus:ring-bk-red/10 transition-all placeholder:text-gray-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-3.5 text-gray-400 hover:text-bk-red transition p-0.5 rounded-md cursor-pointer"
+                      tabIndex={-1}
+                      title={showPass ? 'Hide password' : 'Show password'}
+                    >
+                      {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Remember Me Row */}
+                <div
+                  className="flex items-center justify-between pt-0.5 animate-login-left"
+                  style={{ animationDelay: '240ms' }}
+                >
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-bk-charcoal/75 hover:text-bk-charcoal">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-gray-300 accent-bk-red cursor-pointer"
+                    />
+                    <span>Remember me</span>
+                  </label>
+                  <span className="text-[11px] font-bold text-bk-red/80">
+                    {terminalLabel}
+                  </span>
+                </div>
+
+                {/* Error Alert (with One-Click Unlock CTA when On Leave) */}
+                {error && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl animate-fadeSlideUp space-y-2">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle size={15} className="shrink-0 text-red-600" />
+                      <span>{error}</span>
+                    </div>
+                    {errorReason === 'on_leave' && (
+                      <button
+                        type="button"
+                        onClick={openRecoveryMode}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-gradient-to-r from-[#2A1B1B] to-[#3d2020] text-[#FFC72C] hover:text-white text-[11px] font-extrabold shadow-xs transition active:scale-95 cursor-pointer"
+                      >
+                        <Unlock size={13} />
+                        <span>Unlock with Recovery Phone Number →</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Submit Button */}
+                <div
+                  className="pt-1 animate-login-left"
+                  style={{ animationDelay: '290ms' }}
+                >
+                  <button
+                    id="login-submit"
+                    type="submit"
+                    disabled={loading}
+                    className={`btn-sheen w-full flex items-center justify-center gap-2 text-white font-extrabold text-sm py-3.5 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-75 disabled:cursor-not-allowed group cursor-pointer ${
+                      loginSuccess
+                        ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/30'
+                        : 'bg-gradient-to-r from-[#E4212B] via-[#d91a24] to-[#B8151E] shadow-[0_8px_22px_rgba(228,33,43,0.34)] hover:shadow-[0_12px_28px_rgba(228,33,43,0.42)]'
+                    }`}
+                  >
+                    {loginSuccess ? (
+                      <>
+                        <CheckCircle2 size={18} className="animate-pop-badge" />
+                        <span>Welcome, {signedInName || displayStoreName}!</span>
+                      </>
+                    ) : loading ? (
+                      <>
+                        <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none">
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-85"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8v8z"
+                          />
+                        </svg>
+                        <span>Verifying Terminal…</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Login</span>
+                        <ArrowRight
+                          size={17}
+                          className="transition-transform duration-300 group-hover:translate-x-1"
+                        />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div key="recovery-pane" className="animate-fadeSlideUp space-y-5">
+              {/* Recovery Header */}
+              <div>
                 <button
                   type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3.5 text-gray-400 hover:text-bk-red transition p-0.5 rounded-md"
-                  tabIndex={-1}
-                  title={showPass ? 'Hide password' : 'Show password'}
+                  onClick={backToSignIn}
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-bk-charcoal/70 hover:text-bk-red mb-4 transition cursor-pointer"
                 >
-                  {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
+                  <ArrowLeft size={14} />
+                  <span>Back to Sign In</span>
                 </button>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2A1B1B] to-[#4a2b2b] text-bk-gold flex items-center justify-center shadow-md shrink-0 border border-bk-gold/40">
+                    <KeyRound size={20} />
+                  </div>
+                  <div>
+                    <h2 className="text-2xl font-black text-bk-charcoal tracking-tight leading-tight">
+                      Owner Recovery
+                    </h2>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Enter owner phone number to reveal default password &amp; unlock access.
+                    </p>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            {/* Remember Me Row */}
-            <div
-              className="flex items-center justify-between pt-0.5 animate-login-left"
-              style={{ animationDelay: '240ms' }}
-            >
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-bk-charcoal/75 hover:text-bk-charcoal">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 accent-bk-red cursor-pointer"
-                />
-                <span>Remember me</span>
-              </label>
-              <span className="text-[11px] font-bold text-bk-red/80">
-                {terminalLabel}
-              </span>
-            </div>
-
-            {/* Error Alert */}
-            {error && (
-              <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl animate-fadeSlideUp">
-                <AlertCircle size={15} className="shrink-0 text-red-600" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* Submit Button */}
-            <div
-              className="pt-1 animate-login-left"
-              style={{ animationDelay: '290ms' }}
-            >
-              <button
-                id="login-submit"
-                type="submit"
-                disabled={loading}
-                className={`btn-sheen w-full flex items-center justify-center gap-2 text-white font-extrabold text-sm py-3.5 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-75 disabled:cursor-not-allowed group ${
-                  loginSuccess
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/30'
-                    : 'bg-gradient-to-r from-[#E4212B] via-[#d91a24] to-[#B8151E] shadow-[0_8px_22px_rgba(228,33,43,0.34)] hover:shadow-[0_12px_28px_rgba(228,33,43,0.42)]'
-                }`}
+              <form
+                onSubmit={handleRecoverySubmit}
+                className={`space-y-4 ${shakeError ? 'animate-shake' : ''}`}
+                noValidate
               >
-                {loginSuccess ? (
-                  <>
-                    <CheckCircle2 size={18} className="animate-pop-badge" />
-                    <span>Welcome, {signedInName || displayStoreName}!</span>
-                  </>
-                ) : loading ? (
-                  <>
-                    <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none">
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-85"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8v8z"
-                      />
-                    </svg>
-                    <span>Verifying Terminal…</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Login</span>
-                    <ArrowRight
-                      size={17}
-                      className="transition-transform duration-300 group-hover:translate-x-1"
+                {/* Recovery Phone Input */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="recovery-phone"
+                      className="block text-xs font-bold text-bk-charcoal/80"
+                    >
+                      Registered Recovery Phone Number
+                    </label>
+                    <span
+                      className={`text-[10.5px] font-extrabold ${
+                        phoneVerified
+                          ? 'text-emerald-600'
+                          : phoneDigitsCount > 0
+                          ? 'text-bk-gold-dark'
+                          : 'text-gray-400'
+                      }`}
+                    >
+                      {phoneVerified ? '✓ Verified Owner' : `${phoneDigitsCount}/10 digits`}
+                    </span>
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <span className="absolute left-3 inline-flex items-center gap-1 text-xs font-extrabold text-bk-charcoal/70 bg-[#fff8ee] border border-bk-gold/40 px-2 py-1 rounded-lg pointer-events-none">
+                      <Phone size={12} className="text-bk-red" />
+                      +91
+                    </span>
+                    <input
+                      id="recovery-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={10}
+                      autoFocus
+                      value={recoveryPhone}
+                      onChange={(e) => handleRecoveryPhoneChange(e.target.value)}
+                      placeholder="Enter 10-digit owner phone"
+                      className={`w-full rounded-xl pl-18 pr-10 py-3 text-sm font-bold text-bk-charcoal bg-white shadow-2xs outline-none transition-all placeholder:text-gray-400 placeholder:font-medium border ${
+                        phoneVerified
+                          ? 'border-emerald-500 ring-4 ring-emerald-500/15'
+                          : 'border-gray-200 focus:border-bk-red focus:ring-4 focus:ring-bk-red/10'
+                      }`}
                     />
-                  </>
+                    {phoneVerified && (
+                      <CheckCircle2
+                        size={18}
+                        className="absolute right-3.5 text-emerald-500 animate-pop-badge"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Animated Default Password Reveal Card (Expands Smoothly on Verified Phone) */}
+                {phoneVerified && (
+                  <div className="space-y-3 animate-fadeSlideUp">
+                    <div
+                      className="rounded-2xl p-4 text-white border border-emerald-400/50 shadow-lg space-y-3"
+                      style={{
+                        background:
+                          'linear-gradient(145deg, #2A1B1B 0%, #3a2222 55%, #170d0e 100%)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 px-2.5 py-0.5 rounded-full">
+                          <ShieldCheck size={12} /> Default Password Revealed
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (navigator?.clipboard?.writeText) {
+                              navigator.clipboard.writeText(DEFAULT_ADMIN_PASS).catch(() => {});
+                            }
+                            setCopiedDefault(true);
+                            setTimeout(() => setCopiedDefault(false), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 text-[10.5px] font-bold bg-white/10 hover:bg-white/20 text-bk-gold px-2.5 py-1 rounded-lg transition cursor-pointer"
+                        >
+                          {copiedDefault ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedDefault ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="bg-white/10 rounded-xl px-3 py-2 border border-white/10">
+                          <p className="text-[9.5px] font-bold uppercase tracking-wider text-white/55">
+                            Username
+                          </p>
+                          <p className="text-xs font-black text-white mt-0.5">
+                            {DEFAULT_ADMIN_USER}
+                          </p>
+                        </div>
+                        <div className="bg-emerald-500/15 rounded-xl px-3 py-2 border border-emerald-400/35">
+                          <p className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-200/80">
+                            Default Password
+                          </p>
+                          <p className="text-xs font-mono font-black text-[#FFC72C] mt-0.5">
+                            {DEFAULT_ADMIN_PASS}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-white/75 leading-snug">
+                        Press <strong className="text-bk-gold">Enter</strong> or click{' '}
+                        <strong>Unlock &amp; Login</strong> to restore Admin status and sign in.
+                      </p>
+                    </div>
+
+                    {/* Password Field (Pre-filled & Focused for Instant Enter Login) */}
+                    <div>
+                      <label
+                        htmlFor="recovery-password"
+                        className="block text-xs font-bold text-bk-charcoal/80 mb-1.5"
+                      >
+                        Default Password (Ready to Login)
+                      </label>
+                      <div className="relative flex items-center">
+                        <Lock
+                          size={17}
+                          className="absolute left-3.5 text-emerald-600 pointer-events-none"
+                        />
+                        <input
+                          ref={recoveryPassInputRef}
+                          id="recovery-password"
+                          type={showRecoveryPass ? 'text' : 'password'}
+                          value={recoveryPass}
+                          onChange={(e) => {
+                            setRecoveryPass(e.target.value);
+                            setError('');
+                          }}
+                          placeholder="Enter revealed default password"
+                          className="w-full border border-emerald-400 rounded-xl pl-10 pr-11 py-3 text-sm font-bold text-bk-charcoal bg-emerald-50/40 shadow-2xs outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15 transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRecoveryPass((v) => !v)}
+                          className="absolute right-3.5 text-gray-500 hover:text-bk-red transition p-0.5 rounded-md cursor-pointer"
+                          title={showRecoveryPass ? 'Hide password' : 'Show password'}
+                        >
+                          {showRecoveryPass ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </button>
+
+                {error && (
+                  <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl animate-fadeSlideUp">
+                    <AlertCircle size={15} className="shrink-0 text-red-600" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className={`btn-sheen w-full flex items-center justify-center gap-2 text-white font-extrabold text-sm py-3.5 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-75 group cursor-pointer ${
+                    loginSuccess
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/30'
+                      : phoneVerified
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-700 shadow-emerald-600/30'
+                      : 'bg-gradient-to-r from-[#E4212B] via-[#d91a24] to-[#B8151E] shadow-[0_8px_22px_rgba(228,33,43,0.34)]'
+                  }`}
+                >
+                  {loginSuccess ? (
+                    <>
+                      <CheckCircle2 size={18} className="animate-pop-badge" />
+                      <span>Account Unlocked! Opening POS…</span>
+                    </>
+                  ) : loading ? (
+                    <span>Restoring Admin Access…</span>
+                  ) : phoneVerified ? (
+                    <>
+                      <Unlock size={17} />
+                      <span>Unlock &amp; Login Now</span>
+                      <ArrowRight
+                        size={17}
+                        className="transition-transform duration-300 group-hover:translate-x-1"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <span>Verify Phone &amp; Reveal Password</span>
+                      <ArrowRight
+                        size={17}
+                        className="transition-transform duration-300 group-hover:translate-x-1"
+                      />
+                    </>
+                  )}
+                </button>
+              </form>
             </div>
-          </form>
+          )}
         </div>
 
         {/* Bottom Status Bar */}
@@ -681,7 +1031,7 @@ export default function LoginPage({ onLogin }) {
           )}
           <div className="flex items-center justify-center lg:justify-start gap-4 mt-1 text-[11px] font-bold flex-wrap">
             {formattedPhone && <span className="text-bk-gold">{formattedPhone}</span>}
-            <span className="text-white/70">{displayStoreName} v1.0.1</span>
+            <span className="text-white/70">{displayStoreName} v1.0.2</span>
             <span className="text-white/60">&copy; {new Date().getFullYear()} Lucidargo</span>
           </div>
         </div>
