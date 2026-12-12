@@ -27,7 +27,7 @@ export function exportOrdersToExcel(orders, filename = 'BK_Orders.xlsx') {
 
   const worksheet = XLSX.utils.json_to_sheet(rows);
   worksheet['!cols'] = [
-    { wch: 10 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
+    { wch: 15 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
     { wch: 11 }, { wch: 11 }, { wch: 11 },
     { wch: 30 }, { wch: 12 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
   ];

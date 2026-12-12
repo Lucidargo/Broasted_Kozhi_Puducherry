@@ -18,6 +18,7 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { useBilling } from '../../context/BillingContext';
+import { formatDisplayInvoiceNo, parseInvoiceNo, formatInvoiceNo } from '../../utils/invoiceUtils';
 import logo2 from '../../assets/Logo/Logo_2.png';
 
 const NUMBER_WORDS = {
@@ -193,7 +194,7 @@ export default function VoiceAssistant({ onViewOrder }) {
         }
       }
 
-      // 3. Invoice lookup command
+      // 3. Invoice lookup command (supports "BK-2026-1", "2026 1", or short sequence "invoice 1")
       if (
         cleanText.includes('invoice') ||
         cleanText.includes('in voice') ||
@@ -201,19 +202,42 @@ export default function VoiceAssistant({ onViewOrder }) {
         cleanText.includes('show bill') ||
         cleanText.includes('bill details')
       ) {
-        const digits = cleanText.replace(/\D/g, '');
-        if (digits) {
-          const invNo = Number(digits);
-          const foundOrder = orders.find((o) => Number(o.invoiceNo) === invNo);
+        const yearSeqMatch = cleanText.match(/(20\d{2})\D+(\d+)/);
+        const numberTokens = cleanText.match(/\d+/g);
+        if (yearSeqMatch || numberTokens) {
+          let foundOrder = null;
+          let targetLabel = '';
+
+          if (yearSeqMatch) {
+            const yr = Number(yearSeqMatch[1]);
+            const sq = Number(yearSeqMatch[2]);
+            const code = formatInvoiceNo(yr, sq);
+            targetLabel = code;
+            foundOrder = orders.find(
+              (o) => String(o.invoiceNo).toUpperCase() === code.toUpperCase()
+            );
+          } else if (numberTokens) {
+            const sq = Number(numberTokens[numberTokens.length - 1]);
+            const curYearCode = formatInvoiceNo(new Date().getFullYear(), sq);
+            targetLabel = curYearCode;
+            foundOrder =
+              orders.find((o) => String(o.invoiceNo).toUpperCase() === curYearCode.toUpperCase()) ||
+              orders.find((o) => {
+                const p = parseInvoiceNo(o.invoiceNo);
+                return p && p.seq === sq;
+              });
+          }
+
           if (foundOrder) {
+            const disp = formatDisplayInvoiceNo(foundOrder.invoiceNo);
             onViewOrder?.(foundOrder);
-            const msg = `Showing details for Invoice number ${invNo}`;
-            showActionToast({ type: 'success', text: `Invoice #${invNo} opened` });
+            const msg = `Showing details for Invoice ${disp}`;
+            showActionToast({ type: 'success', text: `Invoice ${disp} opened` });
             speakFeedback(msg);
             return;
           }
-          const msg = `Invoice number ${invNo} not found`;
-          showActionToast({ type: 'error', text: `Invoice #${invNo} not found` });
+          const msg = `Invoice ${targetLabel} not found`;
+          showActionToast({ type: 'error', text: `Invoice ${targetLabel} not found` });
           speakFeedback(msg);
           return;
         }
@@ -279,8 +303,13 @@ export default function VoiceAssistant({ onViewOrder }) {
 
       if (bestMatch && highestScore >= 3) {
         const qty = parseQuantity(cleanText);
-        const hasVariants = !!bestMatch.prices;
-        const variant = hasVariants ? 'Normal' : null;
+        const hasVariants = !!bestMatch.prices && Object.keys(bestMatch.prices).length > 0;
+        let variant = null;
+        if (hasVariants) {
+          const keys = Object.keys(bestMatch.prices);
+          const matchedKey = keys.find((k) => cleanText.includes(k.toLowerCase()));
+          variant = matchedKey || (bestMatch.prices.Normal !== undefined ? 'Normal' : keys[0]);
+        }
         const price = hasVariants ? bestMatch.prices[variant] : bestMatch.price;
 
         for (let i = 0; i < qty; i++) {

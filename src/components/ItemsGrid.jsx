@@ -10,23 +10,15 @@ import {
   Menu,
   Check,
   Sparkles,
-  CircleDot,
-  Flame,
   Calendar,
   Clock,
 } from 'lucide-react';
 import { useBilling } from '../context/BillingContext';
+import { getVariantIconComponent } from '../utils/variantConfig';
+import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 import VoiceAssistant from './VoiceBilling/VoiceAssistant';
 import UpdateNotification from './UpdateNotification';
 import ZoomControl from './ZoomControl';
-
-const VARIANTS = ['Normal', 'Nashville', 'Korean'];
-
-const VARIANT_META = {
-  Normal: { icon: CircleDot },
-  Nashville: { icon: Flame },
-  Korean: { icon: Sparkles },
-};
 
 const GRID_COL_OPTIONS = [
   {
@@ -191,11 +183,13 @@ export default function ItemsGrid({
     setIsCartOpen,
     editingOrder,
     cancelEditOrder,
+    pricingModes,
   } = useBilling();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const inputRef = useRef(null);
   const catScrollRef = useRef(null);
+  const itemsGridScrollRef = useRef(null);
 
   // Map total cart quantity per itemId for live badges on menu cards
   const cartQtyByItemId = useMemo(() => {
@@ -227,6 +221,27 @@ export default function ItemsGrid({
     catScrollRef.current?.scrollBy({ left: dir * 180, behavior: 'smooth' });
   };
 
+  // Smoothly sync top horizontal category bar & items scroll position whenever activeCategory changes
+  useEffect(() => {
+    if (isSearching || !activeCategory) return;
+
+    const strip = catScrollRef.current;
+    if (strip) {
+      const activePill = strip.querySelector(`[data-pos-cat="${activeCategory}"]`);
+      if (activePill) {
+        const sRect = strip.getBoundingClientRect();
+        const pRect = activePill.getBoundingClientRect();
+        const targetLeft =
+          pRect.left - sRect.left + strip.scrollLeft + pRect.width / 2 - sRect.width / 2;
+        strip.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+      }
+    }
+
+    if (itemsGridScrollRef.current) {
+      itemsGridScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [activeCategory, isSearching]);
+
   // Grid layout column mode preference (3, 4, 5, or 6 columns)
   const [gridCols, setGridCols] = useState(() => {
     try {
@@ -257,7 +272,7 @@ export default function ItemsGrid({
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
             <span className="font-extrabold text-bk-gold">
-              Currently Editing Invoice #{editingOrder.invoiceNo}
+              Currently Editing Invoice {formatDisplayInvoiceNo(editingOrder.invoiceNo)}
             </span>
             <span className="text-gray-300 hidden sm:inline">
               · Adding items from menu will update this bill
@@ -406,6 +421,7 @@ export default function ItemsGrid({
                 <button
                   key={cat.id}
                   type="button"
+                  data-pos-cat={cat.id}
                   onClick={() => setActiveCategory(cat.id)}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold shrink-0 transition-all duration-250 whitespace-nowrap active:scale-95 ${
                     isActive
@@ -438,7 +454,11 @@ export default function ItemsGrid({
       )}
 
       {/* ── Items Grid (scrollable) ── */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-5" style={{ minHeight: 0 }}>
+      <div
+        ref={itemsGridScrollRef}
+        className="flex-1 overflow-y-auto p-4 sm:p-5 scroll-smooth"
+        style={{ minHeight: 0 }}
+      >
         {isSearching ? (
           searchResults.length > 0 ? (
             <>
@@ -463,6 +483,7 @@ export default function ItemsGrid({
                     gridCols={gridCols}
                     index={idx}
                     inCartQty={cartQtyByItemId[item.id] || 0}
+                    pricingModes={pricingModes}
                   />
                 ))}
               </div>
@@ -507,6 +528,7 @@ export default function ItemsGrid({
                     gridCols={gridCols}
                     index={idx}
                     inCartQty={cartQtyByItemId[item.id] || 0}
+                    pricingModes={pricingModes}
                   />
                 ))}
               </div>
@@ -518,18 +540,27 @@ export default function ItemsGrid({
   );
 }
 
-function ItemCard({ item, onAdd, sub, gridCols = 3, index = 0, inCartQty = 0 }) {
-  const hasVariants = !!item.prices;
-  const [variant, setVariant] = useState(hasVariants ? 'Normal' : null);
+function ItemCard({ item, onAdd, sub, gridCols = 3, index = 0, inCartQty = 0, pricingModes }) {
+  const itemVariants = useMemo(
+    () => (item.prices ? Object.keys(item.prices) : []),
+    [item.prices]
+  );
+  const hasVariants = itemVariants.length > 0;
+  const [variant, setVariant] = useState(() => (hasVariants ? itemVariants[0] : null));
   const [addState, setAddState] = useState('idle'); // 'idle' | 'ring' | 'tick'
-  const price = hasVariants ? item.prices[variant] : item.price;
+  const activeVariant = hasVariants
+    ? itemVariants.includes(variant)
+      ? variant
+      : itemVariants[0]
+    : null;
+  const price = hasVariants ? item.prices[activeVariant] : item.price;
   const isOutOfStock = item.status === 'Out of Stock';
   const isFiveCols = gridCols === 5;
   const isSixCols = gridCols === 6;
 
   const handleAddClick = () => {
     if (isOutOfStock || addState !== 'idle') return;
-    onAdd(item, variant, price);
+    onAdd(item, activeVariant, price);
     setAddState('ring');
 
     setTimeout(() => {
@@ -673,7 +704,19 @@ function ItemCard({ item, onAdd, sub, gridCols = 3, index = 0, inCartQty = 0 }) 
 
           {hasVariants && (
             <div
-              className={`grid grid-cols-3 w-3/4 bg-[#fffaf0] border border-bk-gold/35 ${
+              className={`grid ${
+                itemVariants.length === 1
+                  ? 'grid-cols-1 w-1/2'
+                  : itemVariants.length === 2
+                  ? 'grid-cols-2 w-2/3'
+                  : itemVariants.length === 3
+                  ? isFiveCols || isSixCols
+                    ? 'grid-cols-3 w-full'
+                    : 'grid-cols-3 w-3/4'
+                  : isFiveCols || isSixCols
+                  ? 'grid-cols-2 w-full'
+                  : 'grid-cols-4 w-full'
+              } bg-[#fffaf0] border border-bk-gold/35 ${
                 isSixCols
                   ? 'gap-0.5 p-0.5 mt-1 rounded-lg'
                   : isFiveCols
@@ -681,9 +724,9 @@ function ItemCard({ item, onAdd, sub, gridCols = 3, index = 0, inCartQty = 0 }) 
                   : 'gap-1 p-1 mt-2 rounded-xl'
               }`}
             >
-              {VARIANTS.map((v) => {
-                const selected = variant === v;
-                const VariantIcon = VARIANT_META[v]?.icon || CircleDot;
+              {itemVariants.map((v) => {
+                const selected = activeVariant === v;
+                const VariantIcon = getVariantIconComponent(v, item.variantIcons, pricingModes);
                 return (
                   <button
                     key={v}
@@ -766,7 +809,7 @@ function ItemCard({ item, onAdd, sub, gridCols = 3, index = 0, inCartQty = 0 }) 
             </span>
           )}
           <span
-            key={`${variant}-${price}`}
+            key={`${activeVariant}-${price}`}
             className={`font-black text-bk-red tracking-tight animate-fadeSlideUp ${
               isSixCols ? 'text-base' : isFiveCols ? 'text-lg' : 'text-xl'
             }`}

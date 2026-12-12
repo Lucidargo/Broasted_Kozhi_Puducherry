@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useBilling } from '../../context/BillingContext';
+import { WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../../utils/invoiceUtils';
 import {
   SlidersHorizontal,
   Save,
@@ -39,7 +40,7 @@ export default function SettingsPage({ onToggleSidebar }) {
   const [activeSection, setActiveSection] = useState('all'); // 'all' | 'store' | 'printer' | 'system'
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
-  const [currentAppVersion, setCurrentAppVersion] = useState('2.1.0');
+  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.0');
   const [printers, setPrinters] = useState([]);
   const [testPrintStatus, setTestPrintStatus] = useState('');
 
@@ -271,7 +272,7 @@ export default function SettingsPage({ onToggleSidebar }) {
                     type="text"
                     value={form.phone}
                     onChange={(e) => handleChange('phone', e.target.value)}
-                    placeholder="e.g. 7358967717"
+                    placeholder="e.g. 9894846478"
                     className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] focus:bg-white rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red focus:ring-2 focus:ring-bk-red/15 transition font-semibold text-bk-charcoal"
                   />
                 </div>
@@ -534,12 +535,12 @@ export default function SettingsPage({ onToggleSidebar }) {
             {/* Top dark terminal receipt slot accent */}
             <div className="h-2.5 bg-gradient-to-r from-[#181818] via-[#2b1f1f] to-[#181818]" />
 
-            <div className="p-6 font-sans text-bk-charcoal">
+            <div className="p-6 font-sans text-black">
               <div className="flex flex-col items-center text-center mb-3">
                 <img src={logo2} alt={form.storeName} className="h-14 w-auto object-contain mb-2" />
                 {previewAddressLines.length > 0 ? (
                   previewAddressLines.map((line, i) => (
-                    <p key={i} className="text-[11px] leading-snug text-bk-charcoal/80 text-center">
+                    <p key={i} className="text-[11px] leading-snug font-bold text-black text-center">
                       {line}
                     </p>
                   ))
@@ -548,68 +549,113 @@ export default function SettingsPage({ onToggleSidebar }) {
                 )}
 
                 {form.phone && (
-                  <p className="text-[11px] leading-tight font-extrabold text-bk-charcoal mt-1.5 text-center">
+                  <p className="text-[11px] leading-tight font-extrabold text-black mt-1.5 text-center">
                     Phone: {form.phone}
                   </p>
                 )}
               </div>
 
-              <div className="border-t border-dashed border-bk-charcoal/30 my-2.5" />
-              <p className="text-center font-black text-sm my-1 tracking-tight">
-                {form.billTitle || 'Bill of Supply'}
-              </p>
-
-              <div className="flex justify-between text-[11px] text-bk-charcoal/70 my-1.5">
-                <span className="font-semibold">Cash</span>
-                <span className="text-right font-medium">
-                  Date: {new Date().toLocaleDateString('en-GB')}
-                  <br />
-                  Invoice no: 1001
+              <div className="border-t border-dashed border-black my-2.5" />
+              <div className="flex justify-center mb-3">
+                <span className="inline-block border-[1.5px] border-black px-3.5 py-0.5 text-[11px] font-black tracking-[0.14em] uppercase text-black">
+                  {(form.billTitle || 'Bill of Supply').toUpperCase()}
                 </span>
               </div>
 
-              <div className="border-t border-dashed border-bk-charcoal/30 my-2.5" />
+              <div className="grid grid-cols-3 items-end gap-1.5 pb-1.5 text-black">
+                <div className="text-left min-w-0">
+                  <p className="text-[10px] font-bold text-black leading-tight">Invoice no</p>
+                  <p className="text-[11.5px] font-black text-black leading-tight mt-0.5 truncate">
+                    #BK-{new Date().getFullYear()}-1
+                  </p>
+                </div>
+                <div className="text-center min-w-0">
+                  <p className="text-[10px] font-bold text-black leading-tight">Date</p>
+                  <p className="text-[11.5px] font-black text-black leading-tight mt-0.5 tabular-nums">
+                    {new Date().toLocaleDateString('en-GB')}
+                  </p>
+                </div>
+                <div className="text-right min-w-0">
+                  <p className="text-[10px] font-bold text-black leading-tight">Time</p>
+                  <p className="text-[11.5px] font-black text-black leading-tight mt-0.5 tabular-nums">
+                    {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                  </p>
+                </div>
+              </div>
 
-              <table className="w-full text-[11px]">
+              <div className="w-full py-0.5">
+                <svg
+                  viewBox={WAVE_DIVIDER_VIEWBOX}
+                  preserveAspectRatio="none"
+                  className="w-full h-[9px] block"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={WAVE_DIVIDER_PATH}
+                    fill="none"
+                    stroke="#000000"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              </div>
+
+              <div className="flex justify-between items-end gap-2 pt-1.5 pb-2 border-b-[1.5px] border-black text-black">
+                <div className="text-left">
+                  <p className="text-[10px] font-bold text-black leading-tight">Billed to</p>
+                  <p className="text-[11.5px] font-black text-black leading-tight mt-0.5">Walk-in Customer</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] font-bold text-black leading-tight">Payment</p>
+                  <p className="text-[11.5px] font-black text-black leading-tight mt-0.5">Cash</p>
+                </div>
+              </div>
+
+              <table className="w-full text-[11px] mt-1">
                 <thead>
-                  <tr className="text-left border-b border-bk-charcoal/30">
-                    <th className="py-1 font-extrabold">Item</th>
-                    <th className="py-1 font-extrabold text-center">Qty</th>
-                    <th className="py-1 font-extrabold text-right">Price</th>
-                    <th className="py-1 font-extrabold text-right">Amount</th>
+                  <tr className="border-b-[1.5px] border-black text-black">
+                    <th className="py-1.5 text-center font-extrabold w-[9%]">#</th>
+                    <th className="py-1.5 pl-3 text-left font-extrabold w-[57%]">Item</th>
+                    <th className="py-1.5 text-center font-extrabold w-[12%]">Qty</th>
+                    <th className="py-1.5 text-right font-extrabold w-[22%]">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-dashed divide-bk-charcoal/15">
+                <tbody>
                   <tr>
-                    <td className="py-1.5 font-medium">Moru Moru Chicken</td>
-                    <td className="py-1.5 text-center">1</td>
-                    <td className="py-1.5 text-right tabular-nums">99.00</td>
-                    <td className="py-1.5 text-right tabular-nums font-bold">99.00</td>
+                    <td className="py-2 align-middle text-center text-[10.5px] font-bold text-black">1</td>
+                    <td className="py-2 pl-3 pr-1 align-middle">
+                      <div className="font-black text-black">Mushroom Wings (4pcs)</div>
+                      <div className="text-[10px] font-bold text-black">Normal · 99.00 each</div>
+                    </td>
+                    <td className="py-2 align-middle text-center font-extrabold text-black">1</td>
+                    <td className="py-2 align-middle text-right tabular-nums font-black text-black">99.00</td>
                   </tr>
                   <tr>
-                    <td className="py-1.5 font-medium">Royal Mushroom Burger</td>
-                    <td className="py-1.5 text-center">2</td>
-                    <td className="py-1.5 text-right tabular-nums">99.00</td>
-                    <td className="py-1.5 text-right tabular-nums font-bold">198.00</td>
+                    <td className="py-2 align-middle text-center text-[10.5px] font-bold text-black">2</td>
+                    <td className="py-2 pl-3 pr-1 align-middle">
+                      <div className="font-black text-black">French Fries (Large)</div>
+                      <div className="text-[10px] font-bold text-black">Tandoori · 149.00 each</div>
+                    </td>
+                    <td className="py-2 align-middle text-center font-extrabold text-black">1</td>
+                    <td className="py-2 align-middle text-right tabular-nums font-black text-black">149.00</td>
                   </tr>
                 </tbody>
               </table>
 
-              <div className="border-t border-dashed border-bk-charcoal/30 my-2.5" />
-              <div className="flex justify-between text-[11px] font-semibold">
-                <span>Subtotal</span>
-                <span className="tabular-nums">{form.currencySymbol}297.00</span>
+              <div className="border-t border-dashed border-black pt-2 mt-1 flex justify-between text-[11px]">
+                <span className="text-black font-bold">2 items · 2 qty</span>
+                <span className="font-extrabold text-black tabular-nums">Subtotal {form.currencySymbol}248.00</span>
               </div>
-              <div className="flex justify-between text-sm font-black text-bk-red mt-1">
-                <span>Total Amount</span>
-                <span className="tabular-nums">{form.currencySymbol}297.00</span>
+              <div className="flex justify-between items-baseline text-sm font-black text-black mt-2 py-1.5 border-t-[1.5px] border-b-[1.5px] border-black">
+                <span>Total</span>
+                <span className="tabular-nums">{form.currencySymbol}248.00</span>
               </div>
 
-              <div className="border-t border-dashed border-bk-charcoal/30 my-3" />
-              <p className="text-center text-[10px] font-extrabold uppercase tracking-wider text-bk-charcoal">
+              <p className="text-center text-[10px] font-black uppercase tracking-wider text-black mt-2.5">
                 Terms &amp; Conditions
               </p>
-              <p className="text-center text-[10.5px] text-bk-charcoal/70 mt-0.5 leading-relaxed">
+              <p className="text-center text-[10.5px] font-bold text-black mt-0.5 leading-relaxed">
                 {form.footerNote || 'Thank you for doing business with us.'}
               </p>
             </div>

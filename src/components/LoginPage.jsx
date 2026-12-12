@@ -35,8 +35,11 @@ export default function LoginPage({ onLogin }) {
     : digitsOnly.length === 10
     ? `+91 ${digitsOnly.slice(0, 5)} ${digitsOnly.slice(5)}`
     : rawPhone;
-  const terminalLabel = formattedAddress.toLowerCase().includes('theni')
-    ? 'Theni Terminal'
+  const lowerAddr = formattedAddress.toLowerCase();
+  const terminalLabel = lowerAddr.includes('villianur')
+    ? 'Villianur Terminal'
+    : lowerAddr.includes('pondicherry') || lowerAddr.includes('puducherry')
+    ? 'Puducherry Terminal'
     : `${displayStoreName} Terminal`;
 
   const [username, setUsername] = useState(() => {
@@ -669,7 +672,7 @@ export default function LoginPage({ onLogin }) {
           )}
           <div className="flex items-center justify-center lg:justify-start gap-4 mt-1 text-[11px] font-bold flex-wrap">
             {formattedPhone && <span className="text-bk-gold">{formattedPhone}</span>}
-            <span className="text-white/70">{displayStoreName} Bill Hub v2.0</span>
+            <span className="text-white/70">{displayStoreName} v1.0.0</span>
             <span className="text-white/60">&copy; {new Date().getFullYear()} Lucidargo</span>
           </div>
         </div>

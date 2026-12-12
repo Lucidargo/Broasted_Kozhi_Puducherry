@@ -22,7 +22,7 @@ function createWindow() {
     height: 850,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Broasted Kozhi Bill Hub',
+    title: 'Broasted Kozhi',
     icon: path.join(__dirname, '../public/favicon.png'),
     webPreferences: {
       nodeIntegration: false,

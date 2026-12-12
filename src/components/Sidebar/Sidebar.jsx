@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   TrendingUp,
@@ -19,6 +19,9 @@ import {
   Zap,
   CupSoda,
   Wine,
+  Pizza,
+  Salad,
+  Cookie,
   LogOut,
   X
 } from 'lucide-react';
@@ -32,7 +35,13 @@ const CATEGORY_ICONS = {
   'burgers': <Sandwich size={14} className="shrink-0" />,
   'wraps': <ScrollText size={14} className="shrink-0" />,
   'loaded-fries': <Zap size={14} className="shrink-0" />,
+  'french-fries': <Flame size={14} className="shrink-0" />,
   'momos': <UtensilsCrossed size={14} className="shrink-0" />,
+  'special-baos': <Cookie size={14} className="shrink-0" />,
+  'sandwich': <Sandwich size={14} className="shrink-0" />,
+  'pizza': <Pizza size={14} className="shrink-0" />,
+  'salads': <Salad size={14} className="shrink-0" />,
+  'boba-drink': <CupSoda size={14} className="shrink-0" />,
   'milkshakes': <CupSoda size={14} className="shrink-0" />,
   'mocktails': <Wine size={14} className="shrink-0" />,
 };
@@ -51,6 +60,23 @@ export default function Sidebar({
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [showConfirmLogout, setShowConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const subCatScrollRef = useRef(null);
+
+  useEffect(() => {
+    if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
+    const container = subCatScrollRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector(`[data-sidebar-cat="${activeCategory}"]`);
+    if (!activeBtn) return;
+    const cRect = container.getBoundingClientRect();
+    const bRect = activeBtn.getBoundingClientRect();
+    const targetTop =
+      bRect.top - cRect.top + container.scrollTop + bRect.height / 2 - cRect.height / 2;
+    container.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: 'smooth',
+    });
+  }, [activeCategory, activeView, categoriesExpanded, collapsed]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -238,13 +264,15 @@ export default function Sidebar({
                       Menu Categories
                     </p>
                     <div
-                      className="max-h-[240px] overflow-y-auto pl-9 pr-3 pb-2 space-y-0.5"
+                      ref={subCatScrollRef}
+                      className="max-h-[240px] overflow-y-auto pl-9 pr-3 pb-2 space-y-0.5 scroll-smooth"
                       style={{ scrollbarWidth: 'thin', scrollbarColor: '#E4212B #1c1c1c' }}
                     >
                       {liveCategories.map((cat) => (
                         <button
                           key={cat.id}
                           type="button"
+                          data-sidebar-cat={cat.id}
                           onClick={() => handleCategoryClick(cat.id)}
                           className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
                             activeCategory === cat.id

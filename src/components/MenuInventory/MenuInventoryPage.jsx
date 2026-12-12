@@ -23,7 +23,14 @@ import {
   LayoutGrid,
   List,
   Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
+import {
+  getVariantIconComponent,
+  resolveVariantIconId,
+  DEFAULT_PRICING_MODES,
+} from '../../utils/variantConfig';
+import { ItemPricingSection, PricingModesManagerModal } from './PricingModeStudio';
 
 function StockRingGauge({ percent, size = 42, strokeWidth = 4.5, color = '#10B981' }) {
   const radius = (size - strokeWidth) / 2;
@@ -82,6 +89,10 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
     addCategory,
     updateCategory,
     deleteCategory,
+    pricingModes,
+    savePricingMode,
+    deletePricingMode,
+    resetPricingModes,
   } = useBilling();
 
   const categoryScrollRef = useRef(null);
@@ -94,6 +105,7 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [isCatManagerOpen, setIsCatManagerOpen] = useState(false);
+  const [isPricingModesOpen, setIsPricingModesOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [editingCatId, setEditingCatId] = useState(null);
   const [editingCatName, setEditingCatName] = useState('');
@@ -104,10 +116,12 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
     name: '',
     categoryId: '',
     isVariantPrice: false,
-    price: '',
-    priceNormal: '',
-    priceNashville: '',
-    priceKorean: '',
+    price: '99',
+    variants: [
+      { name: 'Normal', icon: 'circle', price: '99', iconPinned: true },
+      { name: 'Nashville', icon: 'flame', price: '119', iconPinned: true },
+      { name: 'Korean', icon: 'sparkles', price: '119', iconPinned: true },
+    ],
     image: '',
     status: 'Available',
   });
@@ -136,16 +150,43 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
   });
 
   /* ─── Handlers ─── */
+  const buildDefaultVariantsForCategory = (catId) => {
+    const activeModes = pricingModes && pricingModes.length > 0 ? pricingModes : DEFAULT_PRICING_MODES;
+    const cat = menuCategories.find((c) => c.id === catId);
+    const sampleVariantItem = cat?.items?.find((it) => it.prices && Object.keys(it.prices).length > 0);
+    if (sampleVariantItem) {
+      return {
+        hasCatVariants: true,
+        rows: Object.entries(sampleVariantItem.prices).map(([vName, vPrice]) => ({
+          name: vName,
+          icon: resolveVariantIconId(vName, sampleVariantItem.variantIcons, activeModes),
+          price: String(vPrice),
+          iconPinned: true,
+        })),
+      };
+    }
+    const fallbackMode = activeModes[0] || DEFAULT_PRICING_MODES[0];
+    return {
+      hasCatVariants: false,
+      rows: (fallbackMode.variants || []).map((v) => ({
+        name: v.name,
+        icon: v.icon || 'circle',
+        price: String(v.defaultPrice ?? 99),
+        iconPinned: true,
+      })),
+    };
+  };
+
   const handleOpenCreateItem = () => {
     setEditingItem(null);
+    const initialCatId = selectedCat !== 'all' ? selectedCat : menuCategories[0]?.id || '';
+    const { hasCatVariants, rows } = buildDefaultVariantsForCategory(initialCatId);
     setFormData({
       name: '',
-      categoryId: selectedCat !== 'all' ? selectedCat : menuCategories[0]?.id || '',
-      isVariantPrice: false,
+      categoryId: initialCatId,
+      isVariantPrice: hasCatVariants,
       price: '99',
-      priceNormal: '99',
-      priceNashville: '119',
-      priceKorean: '119',
+      variants: rows,
       image: '',
       status: 'Available',
     });
@@ -154,15 +195,23 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
 
   const handleOpenEditItem = (item) => {
     setEditingItem(item);
-    const hasVariants = !!item.prices;
+    const activeModes = pricingModes && pricingModes.length > 0 ? pricingModes : DEFAULT_PRICING_MODES;
+    const hasVariants = !!item.prices && Object.keys(item.prices).length > 0;
+    const rows = hasVariants
+      ? Object.entries(item.prices).map(([vName, vPrice]) => ({
+          name: vName,
+          icon: resolveVariantIconId(vName, item.variantIcons, activeModes),
+          price: String(vPrice),
+          iconPinned: true,
+        }))
+      : buildDefaultVariantsForCategory(item.categoryId).rows;
+
     setFormData({
       name: item.name || '',
       categoryId: item.categoryId || menuCategories[0]?.id || '',
       isVariantPrice: hasVariants,
-      price: item.price ? String(item.price) : '99',
-      priceNormal: item.prices?.Normal ? String(item.prices.Normal) : '99',
-      priceNashville: item.prices?.Nashville ? String(item.prices.Nashville) : '119',
-      priceKorean: item.prices?.Korean ? String(item.prices.Korean) : '119',
+      price: item.price !== undefined ? String(item.price) : rows[0]?.price || '99',
+      variants: rows,
       image: item.image || '',
       status: item.status || 'Available',
     });
@@ -194,21 +243,28 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
     e.preventDefault();
     if (!formData.name.trim()) return;
 
-    const priceObj = formData.isVariantPrice
-      ? {
-          Normal: Number(formData.priceNormal) || 0,
-          Nashville: Number(formData.priceNashville) || 0,
-          Korean: Number(formData.priceKorean) || 0,
-        }
-      : null;
+    let priceObj = null;
+    let variantIconsObj = null;
+
+    if (formData.isVariantPrice) {
+      const validRows = (formData.variants || []).filter((r) => String(r.name || '').trim().length > 0);
+      if (validRows.length === 0) return;
+      priceObj = {};
+      variantIconsObj = {};
+      validRows.forEach((r) => {
+        const cleanName = r.name.trim();
+        priceObj[cleanName] = Number(r.price) || 0;
+        variantIconsObj[cleanName] = r.icon || 'circle';
+      });
+    }
 
     const payload = {
       name: formData.name.trim(),
       image: formData.image.trim(),
       status: formData.status,
       ...(formData.isVariantPrice
-        ? { prices: priceObj, price: undefined }
-        : { price: Number(formData.price) || 0, prices: undefined }),
+        ? { prices: priceObj, variantIcons: variantIconsObj, price: undefined }
+        : { price: Number(formData.price) || 0, prices: undefined, variantIcons: undefined }),
     };
 
     if (editingItem) {
@@ -265,12 +321,21 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsPricingModesOpen(true)}
+              title="Manage Pricing Modes & Variant Icons"
+              className="flex items-center justify-center gap-2 bg-[#fffaf2] hover:bg-amber-50 text-bk-charcoal border border-bk-gold/50 font-extrabold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl shadow-2xs hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+            >
+              <SlidersHorizontal size={16} className="text-bk-red shrink-0" />
+              <span className="hidden sm:inline">Pricing Modes</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsCatManagerOpen(true)}
               title="Manage Categories"
-              className="flex items-center justify-center gap-2 bg-[#181818] hover:bg-black text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 bg-[#181818] hover:bg-black text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
             >
               <FolderCog size={17} className="text-bk-gold shrink-0" />
               <span className="hidden sm:inline">Manage Categories</span>
@@ -507,8 +572,11 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
                 {filteredItems.length > 0 ? (
                   filteredItems.map((item, idx) => {
                     const isAvailable = (item.status || 'Available') === 'Available';
+                    const variantPrices = item.prices ? Object.values(item.prices).map(Number) : [];
                     const displayPrice = item.prices
-                      ? `₹${item.prices.Normal} – ₹${item.prices.Korean}`
+                      ? Math.min(...variantPrices) === Math.max(...variantPrices)
+                        ? `₹${Math.min(...variantPrices)}`
+                        : `₹${Math.min(...variantPrices)} – ₹${Math.max(...variantPrices)}`
                       : `₹${item.price}`;
 
                     return (
@@ -544,14 +612,19 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
                             </p>
                             {item.prices ? (
                               <div className="flex flex-wrap items-center gap-1 mt-1">
-                                {['Normal', 'Nashville', 'Korean'].map((v) => (
-                                  <span
-                                    key={v}
-                                    className="text-[9.5px] font-bold bg-[#fffaf0] text-bk-charcoal/70 border border-bk-gold/30 px-1.5 py-0.5 rounded-md"
-                                  >
-                                    {v} ₹{item.prices[v]}
-                                  </span>
-                                ))}
+                                {Object.entries(item.prices).map(([v, p]) => {
+                                  const VIcon = getVariantIconComponent(v, item.variantIcons, pricingModes);
+                                  return (
+                                    <span
+                                      key={v}
+                                      className="inline-flex items-center gap-1 text-[9.5px] font-bold bg-[#fffaf0] text-bk-charcoal/75 border border-bk-gold/35 px-1.5 py-0.5 rounded-md"
+                                    >
+                                      <VIcon size={10} className="text-bk-red shrink-0" />
+                                      <span>{v}</span>
+                                      <span className="text-bk-red font-extrabold">₹{p}</span>
+                                    </span>
+                                  );
+                                })}
                               </div>
                             ) : (
                               <span className="text-[10.5px] text-gray-400 font-semibold">
@@ -661,8 +734,11 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 pb-4">
           {filteredItems.map((item, idx) => {
             const isAvailable = (item.status || 'Available') === 'Available';
+            const variantPrices = item.prices ? Object.values(item.prices).map(Number) : [];
             const displayPrice = item.prices
-              ? `₹${item.prices.Normal} – ₹${item.prices.Korean}`
+              ? Math.min(...variantPrices) === Math.max(...variantPrices)
+                ? `₹${Math.min(...variantPrices)}`
+                : `₹${Math.min(...variantPrices)} – ₹${Math.max(...variantPrices)}`
               : `₹${item.price}`;
             return (
               <div
@@ -692,6 +768,23 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
                       {item.name}
                     </h3>
                     <p className="font-black text-bk-red text-sm mt-1 tabular-nums">{displayPrice}</p>
+                    {item.prices && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {Object.entries(item.prices).map(([v, p]) => {
+                          const VIcon = getVariantIconComponent(v, item.variantIcons, pricingModes);
+                          return (
+                            <span
+                              key={v}
+                              className="inline-flex items-center gap-1 text-[9.5px] font-bold bg-[#fffaf0] text-bk-charcoal/75 border border-bk-gold/30 px-1.5 py-0.5 rounded-md"
+                            >
+                              <VIcon size={9.5} className="text-bk-red shrink-0" />
+                              <span>{v}</span>
+                              <span className="text-bk-red font-extrabold">₹{p}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -893,7 +986,7 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
             onClick={() => setIsItemModalOpen(false)}
           >
             <div
-              className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-bk-gold/40 animate-fadeSlideUp"
+              className="bg-white rounded-3xl shadow-2xl max-w-xl w-full overflow-hidden border border-bk-gold/40 animate-fadeSlideUp"
               onClick={(e) => e.stopPropagation()}
             >
               <div
@@ -934,7 +1027,20 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
                   </label>
                   <select
                     value={formData.categoryId}
-                    onChange={(e) => setFormData((p) => ({ ...p, categoryId: e.target.value }))}
+                    onChange={(e) => {
+                      const nextCatId = e.target.value;
+                      if (!editingItem) {
+                        const { hasCatVariants, rows } = buildDefaultVariantsForCategory(nextCatId);
+                        setFormData((p) => ({
+                          ...p,
+                          categoryId: nextCatId,
+                          isVariantPrice: hasCatVariants,
+                          variants: rows,
+                        }));
+                      } else {
+                        setFormData((p) => ({ ...p, categoryId: nextCatId }));
+                      }
+                    }}
                     className="w-full px-4 py-3 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red transition font-semibold text-bk-charcoal"
                   >
                     {menuCategories.map((cat) => (
@@ -945,50 +1051,17 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
                   </select>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-[11px] font-extrabold text-bk-charcoal/70 uppercase tracking-wider">
-                      Pricing Mode
-                    </label>
-                    <label className="flex items-center gap-2 text-xs font-bold text-bk-red cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formData.isVariantPrice}
-                        onChange={(e) => setFormData((p) => ({ ...p, isVariantPrice: e.target.checked }))}
-                        className="accent-bk-red w-4 h-4 rounded"
-                      />
-                      Variant Prices (Normal, Nashville, Korean)
-                    </label>
-                  </div>
-
-                  {formData.isVariantPrice ? (
-                    <div className="grid grid-cols-3 gap-2 bg-[#fffaf2] p-3 rounded-xl border border-bk-gold/30">
-                      {[
-                        { label: 'Normal ₹', key: 'priceNormal' },
-                        { label: 'Nashville ₹', key: 'priceNashville' },
-                        { label: 'Korean ₹', key: 'priceKorean' },
-                      ].map(({ label, key }) => (
-                        <div key={key}>
-                          <label className="text-[10px] font-bold text-gray-500 block mb-1">{label}</label>
-                          <input
-                            type="number"
-                            value={formData[key]}
-                            onChange={(e) => setFormData((p) => ({ ...p, [key]: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 text-sm bg-white rounded-lg border border-bk-gold/40 outline-none font-extrabold text-bk-red"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <input
-                      type="number"
-                      value={formData.price}
-                      onChange={(e) => setFormData((p) => ({ ...p, price: e.target.value }))}
-                      placeholder="Price in ₹"
-                      className="w-full px-4 py-3 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red transition font-extrabold text-bk-red"
-                    />
-                  )}
-                </div>
+                <ItemPricingSection
+                  isVariantPrice={formData.isVariantPrice}
+                  onToggleVariantMode={(val) => setFormData((p) => ({ ...p, isVariantPrice: val }))}
+                  singlePrice={formData.price}
+                  onChangeSinglePrice={(val) => setFormData((p) => ({ ...p, price: val }))}
+                  variants={formData.variants}
+                  onChangeVariants={(rows) => setFormData((p) => ({ ...p, variants: rows }))}
+                  pricingModes={pricingModes}
+                  onSavePricingMode={savePricingMode}
+                  onOpenModesManager={() => setIsPricingModesOpen(true)}
+                />
 
                 <div>
                   <label className="text-[11px] font-extrabold text-bk-charcoal/70 uppercase tracking-wider mb-1.5 flex items-center justify-between">
@@ -1069,6 +1142,18 @@ export default function MenuInventoryPage({ onToggleSidebar }) {
           </div>,
           document.body
         )}
+
+      {/* ══════════════════════════════════════════
+          MODAL 3 — Pricing Modes & Variant Icons Studio
+      ══════════════════════════════════════════ */}
+      <PricingModesManagerModal
+        isOpen={isPricingModesOpen}
+        onClose={() => setIsPricingModesOpen(false)}
+        pricingModes={pricingModes}
+        onSaveMode={savePricingMode}
+        onDeleteMode={deletePricingMode}
+        onResetModes={resetPricingModes}
+      />
     </div>
   );
 }

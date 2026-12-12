@@ -1,770 +1,832 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
-@import "tailwindcss";
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+  @import "tailwindcss";
 
-@theme {
-  --color-bk-red: #E4212B;
-  --color-bk-red-dark: #B8151E;
-  --color-bk-gold: #FFC72C;
-  --color-bk-gold-dark: #E8A800;
-  --color-bk-charcoal: #2A1B1B;
-  --color-bk-cream: #FFF8EE;
-  --font-sans: 'Plus Jakarta Sans', 'Inter', sans-serif;
-  --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
-}
-
-* {
-  box-sizing: border-box;
-  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-}
-
-body {
-  font-family: var(--font-display);
-  background: var(--color-bk-cream);
-  color: var(--color-bk-charcoal);
-}
-
-input,
-button,
-select,
-textarea {
-  font-family: var(--font-display);
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--color-bk-red);
-  border-radius: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f2e6d8;
-}
-
-/* Hide scrollbar for Chrome, Safari and Opera */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* Hide scrollbar for IE, Edge and Firefox */
-.no-scrollbar {
-  -ms-overflow-style: none;
-  /* IE and Edge */
-  scrollbar-width: none;
-  /* Firefox */
-}
-
-/* Custom Inset Table Scrollbar */
-.table-scrollbar::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-.table-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--color-bk-red);
-  border-radius: 6px;
-}
-
-.table-scrollbar::-webkit-scrollbar-track {
-  background: #fcf6ed;
-  border-radius: 6px;
-}
-
-/* ── Inventory table body — thin scrollbar, visible only on hover ── */
-.inventory-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color 0.2s;
-}
-
-.inventory-scroll:hover {
-  scrollbar-color: #E4212B #f2e6d8;
-}
-
-.inventory-scroll::-webkit-scrollbar {
-  width: 5px;
-}
-
-.inventory-scroll::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 8px;
-  transition: background 0.2s;
-}
-
-.inventory-scroll:hover::-webkit-scrollbar-thumb {
-  background: #E4212B;
-}
-
-.inventory-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.inventory-scroll:hover::-webkit-scrollbar-track {
-  background: #f2e6d8;
-}
-
-/* ---------- Dashboard animations ---------- */
-@keyframes fadeSlideUp {
-  from {
-    opacity: 0;
-    transform: translateY(18px);
+  @theme {
+    --color-bk-red: #E4212B;
+    --color-bk-red-dark: #B8151E;
+    --color-bk-gold: #FFC72C;
+    --color-bk-gold-dark: #E8A800;
+    --color-bk-charcoal: #2A1B1B;
+    --color-bk-cream: #FFF8EE;
+    --font-sans: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
   }
 
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fadeSlideUp {
-  animation: fadeSlideUp 0.45s ease both;
-}
-
-@keyframes logoutZoom {
-  0% {
-    opacity: 0;
-    transform: scale(0.92);
+  * {
+    box-sizing: border-box;
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
   }
 
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-logoutZoom {
-  animation: logoutZoom 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Material 3 Expressive Shape Morphing (5s loop) */
-@keyframes shapeMorph {
-  0% {
-    border-radius: 14px;
-    transform: rotate(0deg) scale(1);
-  }
-
-  20% {
-    border-radius: 48% 22% 48% 22% / 22% 48% 22% 48%;
-    transform: rotate(3deg) scale(1.02);
-  }
-
-  40% {
-    border-radius: 25% 75% 70% 30% / 30% 30% 70% 70%;
-    transform: rotate(-3deg) scale(0.98);
-  }
-
-  60% {
-    border-radius: 70% 30% 30% 70% / 60% 40% 60% 40%;
-    transform: rotate(2deg) scale(1.02);
-  }
-
-  80% {
-    border-radius: 40% 60% 50% 50% / 50% 40% 60% 50%;
-    transform: rotate(-2deg) scale(0.99);
-  }
-
-  100% {
-    border-radius: 14px;
-    transform: rotate(0deg) scale(1);
-  }
-}
-
-.animate-shapeMorph {
-  animation: shapeMorph 5s ease-in-out infinite;
-}
-
-/* Slide Left & Fade In for Drawers & Modals */
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-fadeIn {
-  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes slideLeft {
-  from {
-    transform: translateX(100%);
-  }
-
-  to {
-    transform: translateX(0);
-  }
-}
-
-.animate-slideLeft {
-  animation: slideLeft 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-.animate-slideUp {
-  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Dashboard interactive chart & metric animations */
-@keyframes chartDrawLine {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.animate-chart-line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: chartDrawLine 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes chartAreaRise {
-  from {
-    opacity: 0;
-    transform: scaleY(0.12);
-  }
-  to {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
-.animate-chart-area {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: chartAreaRise 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
-}
-
-@keyframes circleRingDraw {
-  from {
-    stroke-dashoffset: var(--ring-circ, 113);
-  }
-  to {
-    stroke-dashoffset: var(--ring-offset, 0);
-  }
-}
-
-.animate-circle-ring {
-  animation: circleRingDraw 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes chartBarGrow {
-  from {
-    transform: scaleY(0);
-    opacity: 0.4;
-  }
-  to {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.animate-chart-bar {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: chartBarGrow 0.65s cubic-bezier(0.34, 1.36, 0.64, 1) both;
-}
-
-@keyframes chartPointPop {
-  from {
-    opacity: 0;
-    transform: scale(0);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-chart-point {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: chartPointPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-/* POS Billing page entrance, staggered card reveal & interactive button sheen */
-@keyframes posEnter {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-pos-enter {
-  animation: posEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes cardReveal {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-card-reveal {
-  animation: cardReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes popBadge {
-  0% {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-pop-badge {
-  animation: popBadge 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-.btn-sheen {
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 55%;
-  transform: translateX(-160%) skewX(-22deg);
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.35),
-    transparent
-  );
-  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: none;
-}
-
-.btn-sheen:hover::after {
-  transform: translateX(260%) skewX(-22deg);
-}
-
-/* Login Page Choreography & Floating Illustration Animations */
-@keyframes floatSlow {
-  0%, 100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-9px) rotate(2deg);
-  }
-}
-
-.animate-float-slow {
-  animation: floatSlow 4.2s ease-in-out infinite;
-}
-
-@keyframes floatReverse {
-  0%, 100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  50% {
-    transform: translateY(8px) rotate(-2deg);
-  }
-}
-
-.animate-float-reverse {
-  animation: floatReverse 4.8s ease-in-out infinite;
-}
-
-@keyframes twinkleStar {
-  0%, 100% {
-    opacity: 0.45;
-    transform: scale(0.85) rotate(0deg);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.2) rotate(20deg);
-  }
-}
-
-.animate-twinkle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: twinkleStar 2.8s ease-in-out infinite;
-}
-
-@keyframes swayLeaf {
-  0%, 100% {
-    transform: rotate(-2deg);
-  }
-  50% {
-    transform: rotate(3deg);
-  }
-}
-
-.animate-sway {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: swayLeaf 5s ease-in-out infinite;
-}
-
-@keyframes loginSlideRight {
-  from {
-    opacity: 0;
-    transform: translateX(-28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-login-left {
-  animation: loginSlideRight 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes loginHeroRise {
-  from {
-    opacity: 0;
-    transform: translateY(24px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-login-hero {
-  animation: loginHeroRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
-}
-
-@keyframes rightCurtainSlide {
-  0% {
-    opacity: 0;
-    transform: translateX(130px);
-  }
-  10% {
-    opacity: 1;
-    transform: translateX(130px);
-  }
-  67% {
-    opacity: 1;
-    transform: translateX(130px);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-right-curtain {
-  animation: rightCurtainSlide 3s ease-out both;
-}
-
-@keyframes shakeX {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-7px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(3px); }
-}
-
-.animate-shake {
-  animation: shakeX 0.4s ease-in-out;
-}
-
-/* Smooth voice equalizer bar & halo animations (Logo crimson & gold palette) */
-@keyframes voiceWave {
-  0%, 100% {
-    transform: scaleY(0.32);
-    opacity: 0.65;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.animate-voice-wave {
-  transform-origin: center;
-  animation: voiceWave 0.95s ease-in-out infinite;
-}
-
-@keyframes voiceOrbPulse {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.65;
-  }
-  70% {
-    transform: scale(1.45);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.45);
-    opacity: 0;
-  }
-}
-
-.animate-voice-orb {
-  animation: voiceOrbPulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-/* Full-bleed viewport scaling when CSS zoom is active in browser mode */
-html[data-css-zoom="true"] {
-  zoom: var(--bk-zoom, 1);
-}
-
-html[data-css-zoom="true"] .h-screen {
-  height: calc(100dvh / var(--bk-zoom, 1)) !important;
-}
-
-html[data-css-zoom="true"] .w-screen {
-  width: calc(100vw / var(--bk-zoom, 1)) !important;
-}
-
-html[data-css-zoom="true"] .min-h-screen {
-  min-height: calc(100dvh / var(--bk-zoom, 1)) !important;
-}
-
-/* ---------- Print isolation for 80mm (3-inch roll) Thermal Receipt Printer ---------- */
-@media print {
-
-  @page {
-    size: 80mm auto;
-    margin: 0mm !important;
-  }
-
-  /* Force pure white background and exact 80mm roll width with 0 offset */
   html,
-  html[data-css-zoom="true"],
+  body,
+  #root {
+    height: 100%;
+  }
+
   body {
-    zoom: 1 !important;
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #ffffff !important;
-    overflow: visible !important;
+    font-family: var(--font-display);
+    background: var(--color-bk-cream);
+    color: var(--color-bk-charcoal);
   }
 
-  /* Completely remove background UI from the layout tree */
-  #pos-main-screen,
-  #invoice-modal-backdrop,
-  #invoice-modal-header,
-  #invoice-modal-footer,
-  aside:not(#invoice-modal-aside),
-  main,
-  nav,
-  header,
+  input,
   button,
-  .print\:hidden {
-    display: none !important;
+  select,
+  textarea {
+    font-family: var(--font-display);
   }
 
-  /* Reset outer application containers without any centering push */
-  #root,
-  #root > div {
-    display: block !important;
-    position: static !important;
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    transform: none !important;
-    height: auto !important;
-    min-height: 0 !important;
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
   }
 
-  /* Reset the aside container without horizontal shift */
-  #invoice-modal-aside {
-    display: block !important;
-    position: static !important;
-    transform: none !important;
-    left: auto !important;
-    right: auto !important;
-    top: auto !important;
-    bottom: auto !important;
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    background: #ffffff !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-    height: auto !important;
-    min-height: 0 !important;
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-bk-red);
+    border-radius: 8px;
   }
 
-  /* Only allow the invoice modal body containing the receipt to display */
-  #invoice-modal-body {
-    display: block !important;
-    overflow: visible !important;
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    height: auto !important;
-    max-height: none !important;
+  ::-webkit-scrollbar-track {
+    background: #f2e6d8;
   }
 
-  /* Receipt area with minimal top/left padding and safe right margins */
-  #invoice-print-area {
-    display: block !important;
-    position: static !important;
-    transform: none !important;
-    left: auto !important;
-    right: auto !important;
-    width: 73mm !important;
-    max-width: 73mm !important;
-    margin: 0 0 0 1mm !important;
-    padding: 0mm 1.5mm 2.5mm 1.5mm !important;
-    background: #ffffff !important;
-    box-sizing: border-box !important;
-    text-align: left !important;
-    visibility: visible !important;
-    opacity: 1 !important;
+  /* Hide scrollbar for Chrome, Safari and Opera */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
-  #invoice-print-area > div:first-child,
-  #invoice-print-area .flex.flex-col:first-child,
-  #invoice-print-area .flex.justify-center:first-child {
-    margin-top: 0 !important;
-    padding-top: 0 !important;
+  /* Hide scrollbar for IE, Edge and Firefox */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    /* IE and Edge */
+    scrollbar-width: none;
+    /* Firefox */
   }
 
-  #invoice-print-area,
-  #invoice-print-area * {
-    visibility: visible !important;
-    opacity: 1 !important;
-    color: #000000 !important;
-    border-color: #000000 !important;
-    -webkit-text-fill-color: #000000 !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+  /* Custom Inset Table Scrollbar */
+  .table-scrollbar::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
   }
 
-  #invoice-print-area img {
-    display: block !important;
-    margin: 0 auto 1.5mm auto !important;
-    padding-top: 0 !important;
-    max-width: 22mm !important;
-    height: auto !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    filter: grayscale(100%) contrast(200%) !important;
+  .table-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--color-bk-red);
+    border-radius: 6px;
   }
 
-  /* Compact, crisp dark fonts for printed receipt */
-  #invoice-print-area p,
-  #invoice-print-area span,
-  #invoice-print-area div {
-    font-size: 10px !important;
-    font-weight: 600 !important;
-    line-height: 1.25 !important;
-    color: #000000 !important;
+  .table-scrollbar::-webkit-scrollbar-track {
+    background: #fcf6ed;
+    border-radius: 6px;
   }
 
-  #invoice-print-area .font-bold,
-  #invoice-print-area .font-extrabold,
-  #invoice-print-area .font-black,
-  #invoice-print-area th {
-    font-weight: 800 !important;
-    color: #000000 !important;
+  /* ── Inventory table body — thin scrollbar, visible only on hover ── */
+  .inventory-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 0.2s;
   }
 
-  #invoice-print-area .text-sm,
-  #invoice-print-area .text-base {
-    font-size: 11px !important;
-    color: #000000 !important;
+  .inventory-scroll:hover {
+    scrollbar-color: #E4212B #f2e6d8;
   }
 
-  #invoice-print-area .text-base.font-extrabold {
-    font-size: 13px !important;
-    color: #000000 !important;
+  .inventory-scroll::-webkit-scrollbar {
+    width: 5px;
   }
 
-  #invoice-print-area .invoice-total-row,
-  #invoice-print-area .invoice-total-row span {
-    font-size: 13px !important;
-    font-weight: 900 !important;
-    color: #000000 !important;
+  .inventory-scroll::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 8px;
+    transition: background 0.2s;
   }
 
-  #invoice-print-area table {
-    width: 100% !important;
-    table-layout: fixed !important;
-    border-collapse: collapse !important;
-    margin: 1.5mm 0 !important;
+  .inventory-scroll:hover::-webkit-scrollbar-thumb {
+    background: #E4212B;
   }
 
-  #invoice-print-area th,
-  #invoice-print-area td {
-    font-size: 10px !important;
-    word-break: break-word !important;
-    overflow-wrap: break-word !important;
-    color: #000000 !important;
-    padding: 1.5px 1px !important;
+  .inventory-scroll::-webkit-scrollbar-track {
+    background: transparent;
   }
 
-  /* Right-edge breathing room so nothing cuts off on POS80 roll */
-  #invoice-print-area .text-right,
-  #invoice-print-area th:last-child,
-  #invoice-print-area td:last-child {
-    padding-right: 1.5mm !important;
+  .inventory-scroll:hover::-webkit-scrollbar-track {
+    background: #f2e6d8;
   }
 
-  #invoice-print-area .flex.justify-between {
-    padding-left: 0.5mm !important;
-    padding-right: 1.5mm !important;
+  /* ---------- Dashboard animations ---------- */
+  @keyframes fadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
-  #invoice-print-area .border-t,
-  #invoice-print-area .border-b {
-    border-color: #000000 !important;
-    border-top-color: #000000 !important;
-    border-bottom-color: #000000 !important;
+  .animate-fadeSlideUp {
+    animation: fadeSlideUp 0.45s ease both;
   }
 
-  tr {
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+  @keyframes logoutZoom {
+    0% {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
   }
-}
+
+  .animate-logoutZoom {
+    animation: logoutZoom 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* Material 3 Expressive Shape Morphing (5s loop) */
+  @keyframes shapeMorph {
+    0% {
+      border-radius: 14px;
+      transform: rotate(0deg) scale(1);
+    }
+
+    20% {
+      border-radius: 48% 22% 48% 22% / 22% 48% 22% 48%;
+      transform: rotate(3deg) scale(1.02);
+    }
+
+    40% {
+      border-radius: 25% 75% 70% 30% / 30% 30% 70% 70%;
+      transform: rotate(-3deg) scale(0.98);
+    }
+
+    60% {
+      border-radius: 70% 30% 30% 70% / 60% 40% 60% 40%;
+      transform: rotate(2deg) scale(1.02);
+    }
+
+    80% {
+      border-radius: 40% 60% 50% 50% / 50% 40% 60% 50%;
+      transform: rotate(-2deg) scale(0.99);
+    }
+
+    100% {
+      border-radius: 14px;
+      transform: rotate(0deg) scale(1);
+    }
+  }
+
+  .animate-shapeMorph {
+    animation: shapeMorph 5s ease-in-out infinite;
+  }
+
+  /* Slide Left & Fade In for Drawers & Modals */
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  .animate-fadeIn {
+    animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  @keyframes slideLeft {
+    from {
+      transform: translateX(100%);
+    }
+
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  .animate-slideLeft {
+    animation: slideLeft 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  @keyframes slideUp {
+    from {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  .animate-slideUp {
+    animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* Dashboard interactive chart & metric animations */
+  @keyframes chartDrawLine {
+    from {
+      stroke-dashoffset: 1;
+    }
+
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .animate-chart-line {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: chartDrawLine 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes chartAreaRise {
+    from {
+      opacity: 0;
+      transform: scaleY(0.12);
+    }
+
+    to {
+      opacity: 1;
+      transform: scaleY(1);
+    }
+  }
+
+  .animate-chart-area {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: chartAreaRise 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+
+  @keyframes circleRingDraw {
+    from {
+      stroke-dashoffset: var(--ring-circ, 113);
+    }
+
+    to {
+      stroke-dashoffset: var(--ring-offset, 0);
+    }
+  }
+
+  .animate-circle-ring {
+    animation: circleRingDraw 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes chartBarGrow {
+    from {
+      transform: scaleY(0);
+      opacity: 0.4;
+    }
+
+    to {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+
+  .animate-chart-bar {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: chartBarGrow 0.65s cubic-bezier(0.34, 1.36, 0.64, 1) both;
+  }
+
+  @keyframes chartPointPop {
+    from {
+      opacity: 0;
+      transform: scale(0);
+    }
+
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .animate-chart-point {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: chartPointPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* POS Billing page entrance, staggered card reveal & interactive button sheen */
+  @keyframes posEnter {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-pos-enter {
+    animation: posEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes cardReveal {
+    from {
+      opacity: 0;
+      transform: translateY(16px) scale(0.96);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .animate-card-reveal {
+    animation: cardReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes popBadge {
+    0% {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+
+    70% {
+      opacity: 1;
+      transform: scale(1.12);
+    }
+
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .animate-pop-badge {
+    animation: popBadge 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .btn-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 55%;
+    transform: translateX(-160%) skewX(-22deg);
+    background: linear-gradient(90deg,
+        transparent,
+        rgba(255, 255, 255, 0.35),
+        transparent);
+    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+  }
+
+  .btn-sheen:hover::after {
+    transform: translateX(260%) skewX(-22deg);
+  }
+
+  /* Login Page Choreography & Floating Illustration Animations */
+  @keyframes floatSlow {
+
+    0%,
+    100% {
+      transform: translateY(0px) rotate(0deg);
+    }
+
+    50% {
+      transform: translateY(-9px) rotate(2deg);
+    }
+  }
+
+  .animate-float-slow {
+    animation: floatSlow 4.2s ease-in-out infinite;
+  }
+
+  @keyframes floatReverse {
+
+    0%,
+    100% {
+      transform: translateY(0px) rotate(0deg);
+    }
+
+    50% {
+      transform: translateY(8px) rotate(-2deg);
+    }
+  }
+
+  .animate-float-reverse {
+    animation: floatReverse 4.8s ease-in-out infinite;
+  }
+
+  @keyframes twinkleStar {
+
+    0%,
+    100% {
+      opacity: 0.45;
+      transform: scale(0.85) rotate(0deg);
+    }
+
+    50% {
+      opacity: 1;
+      transform: scale(1.2) rotate(20deg);
+    }
+  }
+
+  .animate-twinkle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: twinkleStar 2.8s ease-in-out infinite;
+  }
+
+  @keyframes swayLeaf {
+
+    0%,
+    100% {
+      transform: rotate(-2deg);
+    }
+
+    50% {
+      transform: rotate(3deg);
+    }
+  }
+
+  .animate-sway {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: swayLeaf 5s ease-in-out infinite;
+  }
+
+  @keyframes loginSlideRight {
+    from {
+      opacity: 0;
+      transform: translateX(-28px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .animate-login-left {
+    animation: loginSlideRight 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes loginHeroRise {
+    from {
+      opacity: 0;
+      transform: translateY(24px) scale(0.96);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .animate-login-hero {
+    animation: loginHeroRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+  }
+
+  @keyframes rightCurtainSlide {
+    0% {
+      opacity: 0;
+      transform: translateX(130px);
+    }
+
+    10% {
+      opacity: 1;
+      transform: translateX(130px);
+    }
+
+    67% {
+      opacity: 1;
+      transform: translateX(130px);
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    100% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .animate-right-curtain {
+    animation: rightCurtainSlide 3s ease-out both;
+  }
+
+  @keyframes shakeX {
+
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+
+    20% {
+      transform: translateX(-7px);
+    }
+
+    40% {
+      transform: translateX(6px);
+    }
+
+    60% {
+      transform: translateX(-4px);
+    }
+
+    80% {
+      transform: translateX(3px);
+    }
+  }
+
+  .animate-shake {
+    animation: shakeX 0.4s ease-in-out;
+  }
+
+  /* Smooth voice equalizer bar & halo animations (Logo crimson & gold palette) */
+  @keyframes voiceWave {
+
+    0%,
+    100% {
+      transform: scaleY(0.32);
+      opacity: 0.65;
+    }
+
+    50% {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+
+  .animate-voice-wave {
+    transform-origin: center;
+    animation: voiceWave 0.95s ease-in-out infinite;
+  }
+
+  @keyframes voiceOrbPulse {
+    0% {
+      transform: scale(0.95);
+      opacity: 0.65;
+    }
+
+    70% {
+      transform: scale(1.45);
+      opacity: 0;
+    }
+
+    100% {
+      transform: scale(1.45);
+      opacity: 0;
+    }
+  }
+
+  .animate-voice-orb {
+    animation: voiceOrbPulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  /* Full-bleed viewport scaling when CSS zoom is active in browser mode */
+  html[data-css-zoom="true"] {
+    zoom: var(--bk-zoom, 1);
+  }
+
+  html[data-css-zoom="true"] .h-screen {
+    height: calc(100dvh / var(--bk-zoom, 1)) !important;
+  }
+
+  html[data-css-zoom="true"] .w-screen {
+    width: calc(100vw / var(--bk-zoom, 1)) !important;
+  }
+
+  html[data-css-zoom="true"] .min-h-screen {
+    min-height: calc(100dvh / var(--bk-zoom, 1)) !important;
+  }
+
+  /* ---------- Print isolation for 80mm (3-inch roll) Thermal Receipt Printer ---------- */
+  @media print {
+
+    @page {
+      size: 80mm auto;
+      margin: 0mm !important;
+    }
+
+    /* Force pure white background and exact 80mm roll width with 0 offset */
+    html,
+    html[data-css-zoom="true"],
+    body {
+      zoom: 1 !important;
+      width: 80mm !important;
+      min-width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      overflow: visible !important;
+    }
+
+    /* Completely remove background UI from the layout tree */
+    #pos-main-screen,
+    #invoice-modal-backdrop,
+    #invoice-modal-header,
+    #invoice-modal-footer,
+    aside:not(#invoice-modal-aside),
+    main,
+    nav,
+    header,
+    button,
+    .print\:hidden {
+      display: none !important;
+    }
+
+    /* Reset outer application containers without any centering push */
+    #root,
+    #root>div {
+      display: block !important;
+      position: static !important;
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+      transform: none !important;
+      height: auto !important;
+      min-height: 0 !important;
+    }
+
+    /* Reset the aside container without horizontal shift */
+    #invoice-modal-aside {
+      display: block !important;
+      position: static !important;
+      transform: none !important;
+      left: auto !important;
+      right: auto !important;
+      top: auto !important;
+      bottom: auto !important;
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      box-shadow: none !important;
+      background: #ffffff !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      height: auto !important;
+      min-height: 0 !important;
+    }
+
+    /* Only allow the invoice modal body containing the receipt to display */
+    #invoice-modal-body {
+      display: block !important;
+      overflow: visible !important;
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      height: auto !important;
+      max-height: none !important;
+    }
+
+    /* Receipt area with minimal top/left padding and safe right margins */
+    #invoice-print-area {
+      display: block !important;
+      position: static !important;
+      transform: none !important;
+      left: auto !important;
+      right: auto !important;
+      width: 73mm !important;
+      max-width: 73mm !important;
+      margin: 0 0 0 1mm !important;
+      padding: 0mm 1.5mm 2.5mm 1.5mm !important;
+      background: #ffffff !important;
+      box-sizing: border-box !important;
+      text-align: left !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+    }
+
+    #invoice-print-area>div:first-child,
+    #invoice-print-area .flex.flex-col:first-child,
+    #invoice-print-area .flex.justify-center:first-child {
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+    }
+
+    #invoice-print-area,
+    #invoice-print-area * {
+      visibility: visible !important;
+      opacity: 1 !important;
+      color: #000000 !important;
+      border-color: #000000 !important;
+      -webkit-text-fill-color: #000000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    #invoice-print-area img {
+      display: block !important;
+      margin: 0 auto 1.5mm auto !important;
+      padding-top: 0 !important;
+      max-width: 22mm !important;
+      height: auto !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      filter: grayscale(100%) contrast(200%) !important;
+    }
+
+    /* Compact, crisp dark fonts for printed receipt */
+    #invoice-print-area p,
+    #invoice-print-area span,
+    #invoice-print-area div {
+      font-size: 10px !important;
+      font-weight: 700 !important;
+      line-height: 1.25 !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area svg,
+    #invoice-print-area svg path {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      stroke: #000000 !important;
+    }
+
+    #invoice-print-area .font-bold {
+      font-weight: 800 !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area .font-extrabold,
+    #invoice-print-area .font-black,
+    #invoice-print-area th {
+      font-weight: 900 !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area .text-sm,
+    #invoice-print-area .text-base {
+      font-size: 11px !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area .text-base.font-extrabold {
+      font-size: 13px !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area .invoice-total-row,
+    #invoice-print-area .invoice-total-row span {
+      font-size: 13px !important;
+      font-weight: 900 !important;
+      color: #000000 !important;
+    }
+
+    #invoice-print-area table {
+      width: 100% !important;
+      table-layout: fixed !important;
+      border-collapse: collapse !important;
+      margin: 1.5mm 0 !important;
+    }
+
+    #invoice-print-area th,
+    #invoice-print-area td {
+      font-size: 10px !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      color: #000000 !important;
+      padding: 1.5px 1px !important;
+    }
+
+    /* Right-edge breathing room so nothing cuts off on POS80 roll */
+    #invoice-print-area .text-right,
+    #invoice-print-area th:last-child,
+    #invoice-print-area td:last-child {
+      padding-right: 1.5mm !important;
+    }
+
+    #invoice-print-area th:nth-child(2),
+    #invoice-print-area td:nth-child(2) {
+      padding-left: 1.5mm !important;
+    }
+
+    #invoice-print-area .flex.justify-between {
+      padding-left: 0.5mm !important;
+      padding-right: 1.5mm !important;
+    }
+
+    #invoice-print-area .border-t,
+    #invoice-print-area .border-b {
+      border-color: #000000 !important;
+      border-top-color: #000000 !important;
+      border-bottom-color: #000000 !important;
+    }
+
+    tr {
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+  }

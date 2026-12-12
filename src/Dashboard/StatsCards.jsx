@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useBilling } from '../context/BillingContext';
 import { getOrderPaymentAmounts, formatShortAmount } from '../utils/paymentUtils';
+import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 
 /**
  * Smooth animated SVG radial progress gauge (single value or multi-segment split).
@@ -384,7 +385,7 @@ export default function StatsCards({ ordersProp, timeFilter = 'Today' }) {
         }
         sub={
           stats.maxOrder
-            ? `Highest bill: #${stats.maxOrder.invoiceNo} (₹${formatShortAmount(stats.maxOrder.total)})`
+            ? `Highest bill: ${formatDisplayInvoiceNo(stats.maxOrder.invoiceNo)} (₹${formatShortAmount(stats.maxOrder.total)})`
             : 'Per transaction in period'
         }
         accent="#7C3AED"

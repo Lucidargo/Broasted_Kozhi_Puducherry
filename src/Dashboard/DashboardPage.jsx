@@ -238,7 +238,7 @@ export default function DashboardPage({ onViewOrder, onToggleSidebar, onNavigate
 
         {/* Footer */}
         <p className="text-center text-[11px] text-gray-400 pb-4">
-          © {now.getFullYear()} Broasted Kozhi · Theni · FSSAI 22426473000946
+          © {now.getFullYear()} Broasted Kozhi · Villianur, Pondicherry · 605110
         </p>
       </div>
     </div>

@@ -6,6 +6,7 @@ import {
   getOrderPaymentAmounts,
   formatShortAmount,
 } from '../utils/paymentUtils';
+import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 
 const MODE_STYLE = {
   Cash: 'bg-amber-100 text-amber-900 border-amber-200',
@@ -67,7 +68,7 @@ export default function RecentTransactions({ onView, ordersProp, onNavigateOrder
                 {/* Left */}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-black text-bk-red">#{o.invoiceNo}</span>
+                    <span className="text-sm font-black text-bk-red">{formatDisplayInvoiceNo(o.invoiceNo)}</span>
                     <span
                       className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
                         MODE_STYLE[o.paymentMode] || 'bg-gray-100 text-gray-600 border-gray-200'

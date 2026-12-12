@@ -32,6 +32,7 @@ import {
   getOrderPaymentAmounts,
   formatShortAmount,
 } from '../../utils/paymentUtils';
+import { formatDisplayInvoiceNo } from '../../utils/invoiceUtils';
 
 function InsightRing({ percent, color = '#E4212B', size = 42, strokeWidth = 4.5, label }) {
   const radius = (size - strokeWidth) / 2;
@@ -1221,7 +1222,7 @@ export default function InsightsPage({ onViewOrder, onToggleSidebar }) {
                         className="bg-white p-3.5 rounded-2xl border border-bk-gold/25 shadow-2xs space-y-2"
                       >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-black text-bk-red">Invoice #{ord.invoiceNo}</span>
+                          <span className="font-black text-bk-red">Invoice {formatDisplayInvoiceNo(ord.invoiceNo)}</span>
                           <span className="text-gray-400 font-medium text-[11px]">
                             {new Date(ord.date).toLocaleString('en-IN', {
                               dateStyle: 'short',

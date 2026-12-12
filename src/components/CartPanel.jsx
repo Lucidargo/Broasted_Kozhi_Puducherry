@@ -11,6 +11,8 @@ import {
   roundCurrency,
   formatShortAmount,
 } from '../utils/paymentUtils';
+import { getVariantIconComponent } from '../utils/variantConfig';
+import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 
 const VARIANTS = ['Normal', 'Nashville', 'Korean'];
 
@@ -37,7 +39,24 @@ export default function CartPanel({ onGenerateInvoice }) {
     editingOrder,
     cancelEditOrder,
     orders,
+    categories,
+    pricingModes,
   } = useBilling();
+
+  const itemVariantsMap = useMemo(() => {
+    const map = new Map();
+    (categories || []).forEach((cat) => {
+      (cat.items || []).forEach((it) => {
+        if (it.prices) {
+          map.set(it.id, {
+            variants: Object.keys(it.prices),
+            variantIcons: it.variantIcons,
+          });
+        }
+      });
+    });
+    return map;
+  }, [categories]);
 
   const [splitWarning, setSplitWarning] = useState('');
   const [activeDropdown, setActiveDropdown] = useState(null); // 'phone' | 'name' | null
@@ -364,7 +383,7 @@ export default function CartPanel({ onGenerateInvoice }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-bk-charcoal text-base tracking-tight truncate">
-                  {editingOrder ? `Invoice #${editingOrder.invoiceNo}` : 'Current Order'}
+                  {editingOrder ? `Invoice ${formatDisplayInvoiceNo(editingOrder.invoiceNo)}` : 'Current Order'}
                 </h3>
                 <span className="animate-pop-badge text-[11px] bg-gradient-to-r from-bk-gold to-amber-400 text-bk-charcoal font-black px-2 py-0.5 rounded-full shadow-2xs shrink-0">
                   {cartCount}
@@ -406,7 +425,7 @@ export default function CartPanel({ onGenerateInvoice }) {
           <div className="bg-gradient-to-r from-amber-100 via-amber-50 to-amber-100 border-b border-amber-300 px-4 py-2 flex items-center justify-between text-xs text-amber-950 font-extrabold shrink-0 animate-fadeSlideUp">
             <span className="flex items-center gap-1.5">
               <Pencil size={13} className="text-amber-700" />
-              Editing Active Order #{editingOrder.invoiceNo}
+              Editing Active Order {formatDisplayInvoiceNo(editingOrder.invoiceNo)}
             </span>
             <button
               type="button"
@@ -483,64 +502,90 @@ export default function CartPanel({ onGenerateInvoice }) {
                     {/* Row 2: Variant Switcher + Unit Rate (Left) | Stepper (Right) */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        {isVariantItem && (
-                          <div
-                            className="relative inline-block variant-popover-container"
-                            data-variant-container={c.key}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setOpenVariantKey(isPopoverOpen ? null : c.key)}
-                              className={`flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border transition active:scale-95 whitespace-nowrap ${
-                                isPopoverOpen
-                                  ? 'bg-bk-red text-white border-bk-red shadow-xs'
-                                  : 'text-amber-950 bg-[#fff9ec] hover:bg-amber-100/80 border-amber-400/70'
-                              }`}
-                              title="Change flavor / variant"
+                        {isVariantItem && (() => {
+                          const meta = itemVariantsMap.get(c.itemId || c.key.split('__')[0]);
+                          const availableVars = meta?.variants || VARIANTS;
+                          const ActiveVarIcon = getVariantIconComponent(
+                            c.variant,
+                            meta?.variantIcons,
+                            pricingModes
+                          );
+                          return (
+                            <div
+                              className="relative inline-block variant-popover-container"
+                              data-variant-container={c.key}
                             >
-                              <span>{c.variant}</span>
-                              <ChevronDown
-                                size={11}
-                                strokeWidth={2.6}
-                                className={`transition-transform duration-200 ${
-                                  isPopoverOpen ? 'rotate-180 text-white' : 'text-amber-700'
+                              <button
+                                type="button"
+                                onClick={() => setOpenVariantKey(isPopoverOpen ? null : c.key)}
+                                className={`flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border transition active:scale-95 whitespace-nowrap ${
+                                  isPopoverOpen
+                                    ? 'bg-bk-red text-white border-bk-red shadow-xs'
+                                    : 'text-amber-950 bg-[#fff9ec] hover:bg-amber-100/80 border-amber-400/70'
                                 }`}
-                              />
-                            </button>
-
-                            {isPopoverOpen && (
-                              <div
-                                className={`absolute left-0 w-[112px] bg-white border border-bk-gold/60 rounded-xl shadow-2xl z-50 overflow-hidden py-0.5 animate-fadeSlideUp divide-y divide-amber-100/60 ${
-                                  openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                }`}
+                                title="Change flavor / variant"
                               >
-                                {VARIANTS.map((v) => {
-                                  const isSelected = c.variant === v;
-                                  return (
-                                    <button
-                                      key={v}
-                                      type="button"
-                                      onClick={() => {
-                                        updateCartItemVariant(c.key, v);
-                                        setOpenVariantKey(null);
-                                      }}
-                                      className={`w-full text-left px-2.5 py-1.5 text-[11px] transition flex items-center justify-between ${
-                                        isSelected
-                                          ? 'bg-red-50 text-bk-red font-black'
-                                          : 'text-bk-charcoal hover:bg-[#fffaf0] hover:text-bk-red font-semibold'
-                                      }`}
-                                    >
-                                      <span>{v}</span>
-                                      {isSelected && (
-                                        <Check size={12} className="text-bk-red shrink-0" strokeWidth={2.8} />
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        )}
+                                <ActiveVarIcon
+                                  size={11}
+                                  strokeWidth={2.4}
+                                  className={isPopoverOpen ? 'text-white' : 'text-bk-red'}
+                                />
+                                <span>{c.variant}</span>
+                                <ChevronDown
+                                  size={11}
+                                  strokeWidth={2.6}
+                                  className={`transition-transform duration-200 ${
+                                    isPopoverOpen ? 'rotate-180 text-white' : 'text-amber-700'
+                                  }`}
+                                />
+                              </button>
+
+                              {isPopoverOpen && (
+                                <div
+                                  className={`absolute left-0 min-w-[128px] bg-white border border-bk-gold/60 rounded-xl shadow-2xl z-50 overflow-hidden py-0.5 animate-fadeSlideUp divide-y divide-amber-100/60 ${
+                                    openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  }`}
+                                >
+                                  {availableVars.map((v) => {
+                                    const isSelected = c.variant === v;
+                                    const OptIcon = getVariantIconComponent(
+                                      v,
+                                      meta?.variantIcons,
+                                      pricingModes
+                                    );
+                                    return (
+                                      <button
+                                        key={v}
+                                        type="button"
+                                        onClick={() => {
+                                          updateCartItemVariant(c.key, v);
+                                          setOpenVariantKey(null);
+                                        }}
+                                        className={`w-full text-left px-2.5 py-1.5 text-[11px] transition flex items-center justify-between gap-2 ${
+                                          isSelected
+                                            ? 'bg-red-50 text-bk-red font-black'
+                                            : 'text-bk-charcoal hover:bg-[#fffaf0] hover:text-bk-red font-semibold'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-1.5 truncate">
+                                          <OptIcon
+                                            size={12}
+                                            strokeWidth={2.3}
+                                            className={isSelected ? 'text-bk-red' : 'text-bk-gold-dark'}
+                                          />
+                                          <span className="truncate">{v}</span>
+                                        </span>
+                                        {isSelected && (
+                                          <Check size={12} className="text-bk-red shrink-0" strokeWidth={2.8} />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         <span className="text-[11px] text-bk-charcoal/55 font-semibold whitespace-nowrap">
                           {isVariantItem ? '· ' : ''}₹{c.unitPrice} each
@@ -1036,7 +1081,7 @@ export default function CartPanel({ onGenerateInvoice }) {
                 ₹{cartTotal}
               </span>
               <span className="text-sm tracking-wide">
-                {editingOrder ? `Update & Save (#${editingOrder.invoiceNo})` : 'Proceed to Bill'}
+                {editingOrder ? `Update & Save (${formatDisplayInvoiceNo(editingOrder.invoiceNo)})` : 'Proceed to Bill'}
               </span>
               <ArrowRight
                 size={18}

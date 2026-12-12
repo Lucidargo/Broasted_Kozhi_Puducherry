@@ -26,6 +26,7 @@ import {
 import { useBilling } from '../context/BillingContext';
 import { exportOrdersToExcel } from '../utils/excelExport';
 import { generateInvoicePdf } from '../utils/pdfExport';
+import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 import {
   PAYMENT_MODES,
   SPLIT_PAYMENT_MODE,
@@ -156,7 +157,8 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }) {
         const q = query.toLowerCase();
         const inItems = o.items.some((it) => it.name.toLowerCase().includes(q));
         const inMeta =
-          String(o.invoiceNo).includes(q) ||
+          String(o.invoiceNo).toLowerCase().includes(q) ||
+          formatDisplayInvoiceNo(o.invoiceNo).toLowerCase().includes(q) ||
           (o.customerName || '').toLowerCase().includes(q) ||
           (o.customerPhone || '').toLowerCase().includes(q) ||
           (o.paymentMode || '').toLowerCase().includes(q);
@@ -501,7 +503,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }) {
                 </thead>
                 <tbody>
                   {filtered.map((o, idx) => {
-                    const isJustUpdated = recentlyUpdatedInvoice === o.invoiceNo;
+                    const isJustUpdated = String(recentlyUpdatedInvoice) === String(o.invoiceNo);
                     const isLongName = o.customerName && o.customerName.trim().length > 14;
                     const dt = formatDateTime(o.date);
 
@@ -519,7 +521,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }) {
                       >
                         <td className="px-4 py-3 font-black text-bk-red whitespace-nowrap border-b border-gray-100">
                           <div className="flex items-center gap-1.5">
-                            <span>#{o.invoiceNo}</span>
+                            <span>{formatDisplayInvoiceNo(o.invoiceNo)}</span>
                             {isJustUpdated && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow-xs animate-bounce">
                                 Updated!
@@ -712,12 +714,12 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }) {
 
               <div>
                 <h3 className="text-base font-extrabold text-bk-charcoal">
-                  Delete Invoice #{deleteTargetOrder.invoiceNo}?
+                  Delete Invoice {formatDisplayInvoiceNo(deleteTargetOrder.invoiceNo)}?
                 </h3>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
                   This will permanently remove bill{' '}
                   <span className="font-bold text-bk-charcoal">
-                    #{deleteTargetOrder.invoiceNo}
+                    {formatDisplayInvoiceNo(deleteTargetOrder.invoiceNo)}
                   </span>{' '}
                   (₹{Number(deleteTargetOrder.total || 0).toFixed(2)}) from live orders.
                 </p>

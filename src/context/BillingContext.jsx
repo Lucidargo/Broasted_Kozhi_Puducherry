@@ -1,15 +1,18 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { CATEGORIES as INITIAL_CATEGORIES } from '../data/menuData';
 import { SPLIT_PAYMENT_MODE, roundCurrency, formatShortAmount } from '../utils/paymentUtils';
+import { DEFAULT_PRICING_MODES } from '../utils/variantConfig';
+import { getNextInvoiceNo } from '../utils/invoiceUtils';
 
 const BillingContext = createContext(null);
 
 const ORDERS_KEY = 'bk_orders_v1';
 const COUNTER_KEY = 'bk_invoice_counter_v1';
-const SETTINGS_KEY = 'bk_settings_v1';
-const MENU_KEY = 'bk_menu_categories_v1';
+const SETTINGS_KEY = 'bk_settings_v2';
+const MENU_KEY = 'bk_menu_categories_v2';
 const STAFF_KEY = 'bk_staff_list_v1';
 const ZOOM_KEY = 'bk_ui_zoom_v1';
+const PRICING_MODES_KEY = 'bk_pricing_modes_v1';
 
 export const MIN_ZOOM = 75;
 export const MAX_ZOOM = 135;
@@ -47,15 +50,23 @@ function loadStaff() {
   }
 }
 
+function loadPricingModes() {
+  try {
+    const raw = localStorage.getItem(PRICING_MODES_KEY);
+    if (!raw) return DEFAULT_PRICING_MODES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_PRICING_MODES;
+  } catch {
+    return DEFAULT_PRICING_MODES;
+  }
+}
+
 export const DEFAULT_SETTINGS = {
   storeName: 'Broasted Kozhi',
-  address: `Door No. 102, Old Post Office Odai Street,
-Dhanamallam Nadanam
-Near Anantha Mahal,
-Landmark: Mani Melai Departmental Store,
-Theni – 625 531,
-Theni (Dt).`,
-  phone: '7358967717',
+  address: `No. 18, West Car Street,
+Villianur,
+Pondicherry 605110`,
+  phone: '9894846478',
   billTitle: 'Bill of Supply',
   currencySymbol: '₹',
   footerNote: 'Thank you for visiting Broasted Kozhi! Come back soon!',
@@ -233,7 +244,17 @@ function loadOrders() {
 function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
+    if (raw) {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    }
+    const legacyRaw = localStorage.getItem('bk_settings_v1');
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      if (legacy?.selectedPrinter) {
+        return { ...DEFAULT_SETTINGS, selectedPrinter: legacy.selectedPrinter };
+      }
+    }
+    return DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -280,20 +301,13 @@ function loadCategories() {
   }
 }
 
-function getNextInvoiceNo(existingOrders) {
-  if (!existingOrders || existingOrders.length === 0) {
-    return 1;
-  }
-  const maxInvoice = Math.max(...existingOrders.map((o) => Number(o.invoiceNo) || 0));
-  return maxInvoice > 0 ? maxInvoice + 1 : 1;
-}
-
 export function BillingProvider({ children }) {
   const [cart, setCart] = useState([]); // { key, name, variant, unitPrice, qty }
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [orders, setOrders] = useState(loadOrders);
   const [storeSettings, setStoreSettings] = useState(loadSettings);
   const [categories, setCategories] = useState(loadCategories);
+  const [pricingModes, setPricingModes] = useState(loadPricingModes);
   const [staffList, setStaffList] = useState(loadStaff);
   const [zoomLevel, setZoomLevelState] = useState(loadZoom);
   const [zoomHudVisible, setZoomHudVisible] = useState(false);
@@ -443,6 +457,13 @@ export function BillingProvider({ children }) {
     }
   }, [staffList]);
 
+  useEffect(() => {
+    localStorage.setItem(PRICING_MODES_KEY, JSON.stringify(pricingModes));
+    if (window.electronAPI?.writeFileData) {
+      window.electronAPI.writeFileData('pricing_modes.json', pricingModes);
+    }
+  }, [pricingModes]);
+
   const addStaffMember = useCallback((newStaff) => {
     const staffObj = {
       id: `st-${Date.now()}`,
@@ -487,7 +508,8 @@ export function BillingProvider({ children }) {
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
-      categories
+      categories,
+      pricingModes,
     };
 
     if (window.electronAPI?.exportBackup) {
@@ -502,7 +524,7 @@ export function BillingProvider({ children }) {
       downloadAnchor.remove();
       return { success: true };
     }
-  }, [orders, storeSettings, categories]);
+  }, [orders, storeSettings, categories, pricingModes]);
 
   const importBackup = useCallback(async () => {
     let imported = null;
@@ -512,12 +534,18 @@ export function BillingProvider({ children }) {
     if (imported) {
       if (Array.isArray(imported.orders)) {
         setOrders(imported.orders);
-        if (editingOrder && !imported.orders.some((o) => o.invoiceNo === editingOrder.invoiceNo)) {
+        if (
+          editingOrder &&
+          !imported.orders.some((o) => String(o.invoiceNo) === String(editingOrder.invoiceNo))
+        ) {
           cancelEditOrder();
         }
       }
       if (imported.storeSettings) setStoreSettings((prev) => ({ ...prev, ...imported.storeSettings }));
       if (Array.isArray(imported.categories)) setCategories(imported.categories);
+      if (Array.isArray(imported.pricingModes) && imported.pricingModes.length > 0) {
+        setPricingModes(imported.pricingModes);
+      }
       return true;
     }
     return false;
@@ -541,16 +569,26 @@ export function BillingProvider({ children }) {
 
   const updateMenuItem = useCallback((itemId, updatedData, targetCategoryId) => {
     setCategories((prev) => {
-      // If category didn't change, update item in place
       let itemToUpdate = null;
+      let sourceCatId = null;
       prev.forEach((cat) => {
         const found = cat.items.find((i) => i.id === itemId);
-        if (found) itemToUpdate = { ...found, ...updatedData };
+        if (found) {
+          itemToUpdate = { ...found, ...updatedData };
+          sourceCatId = cat.id;
+        }
       });
 
       if (!itemToUpdate) return prev;
 
-      // Clean item out of old category and put in target category
+      if (sourceCatId === targetCategoryId) {
+        return prev.map((cat) =>
+          cat.id === targetCategoryId
+            ? { ...cat, items: cat.items.map((i) => (i.id === itemId ? itemToUpdate : i)) }
+            : cat
+        );
+      }
+
       return prev.map((cat) => {
         const isTarget = cat.id === targetCategoryId;
         const filteredItems = cat.items.filter((i) => i.id !== itemId);
@@ -560,6 +598,50 @@ export function BillingProvider({ children }) {
         return { ...cat, items: filteredItems };
       });
     });
+  }, []);
+
+  const savePricingMode = useCallback((modePayload) => {
+    if (!modePayload?.name?.trim()) return null;
+    const cleanVariants = (modePayload.variants || [])
+      .map((v) => ({
+        name: String(v.name || '').trim(),
+        icon: v.icon || 'circle',
+        defaultPrice: Number(v.defaultPrice) || 0,
+      }))
+      .filter((v) => v.name.length > 0);
+    if (cleanVariants.length === 0) return null;
+
+    const id =
+      modePayload.id ||
+      `${modePayload.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '')}-${Date.now().toString(36)}`;
+
+    const record = {
+      id,
+      name: modePayload.name.trim(),
+      description: (modePayload.description || '').trim() || cleanVariants.map((v) => v.name).join(', '),
+      variants: cleanVariants,
+    };
+
+    setPricingModes((prev) => {
+      const exists = prev.some((m) => m.id === id);
+      if (exists) {
+        return prev.map((m) => (m.id === id ? record : m));
+      }
+      return [...prev, record];
+    });
+    return record;
+  }, []);
+
+  const deletePricingMode = useCallback((modeId) => {
+    setPricingModes((prev) => prev.filter((m) => m.id !== modeId));
+  }, []);
+
+  const resetPricingModes = useCallback(() => {
+    setPricingModes(DEFAULT_PRICING_MODES);
   }, []);
 
   const deleteMenuItem = useCallback((itemId) => {
@@ -685,7 +767,8 @@ export function BillingProvider({ children }) {
           : null;
 
       const editingTargetExists =
-        editingOrder && orders.some((o) => o.invoiceNo === editingOrder.invoiceNo);
+        editingOrder &&
+        orders.some((o) => String(o.invoiceNo) === String(editingOrder.invoiceNo));
 
       if (editingTargetExists) {
         // Update existing invoice in place
@@ -716,7 +799,7 @@ export function BillingProvider({ children }) {
         };
 
         setOrders((prev) =>
-          prev.map((o) => (o.invoiceNo === targetInvoiceNo ? updatedOrder : o))
+          prev.map((o) => (String(o.invoiceNo) === String(targetInvoiceNo) ? updatedOrder : o))
         );
 
         // Activate 3-second alert dot for Live Orders
@@ -729,8 +812,8 @@ export function BillingProvider({ children }) {
         return updatedOrder;
       }
 
-      // Create brand new invoice
-      const invoiceNo = getNextInvoiceNo(orders);
+      // Create brand new year-prefixed invoice (e.g. BK-2026-1, auto-resetting to BK-2027-1 in 2027)
+      const invoiceNo = getNextInvoiceNo(orders, now);
       const order = {
         invoiceNo,
         date: now.toISOString(),
@@ -751,12 +834,11 @@ export function BillingProvider({ children }) {
 
   const deleteOrder = useCallback((invoiceNo) => {
     setOrders((prev) => {
-      const remaining = prev.filter((o) => o.invoiceNo !== invoiceNo);
-      const maxInvoice = remaining.length > 0 ? Math.max(...remaining.map((o) => Number(o.invoiceNo) || 0)) : 0;
-      localStorage.setItem(COUNTER_KEY, String(maxInvoice));
+      const remaining = prev.filter((o) => String(o.invoiceNo) !== String(invoiceNo));
+      localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo(remaining, new Date())));
       return remaining;
     });
-    if (editingOrder && editingOrder.invoiceNo === invoiceNo) {
+    if (editingOrder && String(editingOrder.invoiceNo) === String(invoiceNo)) {
       cancelEditOrder();
     }
   }, [editingOrder, cancelEditOrder]);
@@ -798,6 +880,10 @@ export function BillingProvider({ children }) {
     addCategory,
     updateCategory,
     deleteCategory,
+    pricingModes,
+    savePricingMode,
+    deletePricingMode,
+    resetPricingModes,
     exportBackup,
     importBackup,
     staffList,

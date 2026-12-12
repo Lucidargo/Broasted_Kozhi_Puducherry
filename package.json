@@ -1,7 +1,7 @@
 {
   "name": "bk-billing",
-  "version": "2.1.0",
-  "description": "Broasted Kozhi Bill Hub Desktop Software",
+  "version": "1.0.0",
+  "description": "Broasted Kozhi Desktop Software",
   "author": "Lucidargo",
   "private": true,
   "type": "module",
@@ -18,22 +18,22 @@
   },
   "build": {
     "appId": "com.broastedkozhi.billhub",
-    "productName": "Broasted Kozhi Bill Hub",
+    "productName": "Broasted Kozhi",
     "copyright": "Copyright © 2026 Lucidargo",
     "directories": {
       "output": "release"
     },
     "publish": {
       "provider": "github",
-      "owner": "Rajesh4027",
-      "repo": "Broasted_Kozhi"
+      "owner": "Lucidargo",
+      "repo": "Broasted_Kozhi_Puducherry"
     },
     "files": [
       "dist/**/*",
       "electron/**/*"
     ],
     "win": {
-      "executableName": "BroastedKozhiBillHub",
+      "executableName": "BroastedKozhi",
       "target": [
         {
           "target": "nsis",
@@ -45,13 +45,13 @@
       "icon": "public/favicon.png"
     },
     "nsis": {
-      "artifactName": "Broasted-Kozhi-Bill-Hub-Setup-${version}.${ext}",
+      "artifactName": "Broasted-Kozhi-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Broasted Kozhi Bill Hub",
-      "uninstallDisplayName": "Broasted Kozhi Bill Hub App",
+      "shortcutName": "Broasted Kozhi",
+      "uninstallDisplayName": "Broasted Kozhi",
       "deleteAppDataOnUninstall": false
     }
   },
