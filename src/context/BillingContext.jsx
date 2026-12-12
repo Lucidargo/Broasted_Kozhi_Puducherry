@@ -3,6 +3,11 @@ import { CATEGORIES as INITIAL_CATEGORIES } from '../data/menuData';
 import { SPLIT_PAYMENT_MODE, roundCurrency, formatShortAmount } from '../utils/paymentUtils';
 import { DEFAULT_PRICING_MODES } from '../utils/variantConfig';
 import { getNextInvoiceNo } from '../utils/invoiceUtils';
+import {
+  DEFAULT_STAFF_ROLES,
+  DEFAULT_STAFF_SHIFTS,
+  normalizeStaffList,
+} from '../utils/staffConfig';
 
 const BillingContext = createContext(null);
 
@@ -11,6 +16,9 @@ const COUNTER_KEY = 'bk_invoice_counter_v1';
 const SETTINGS_KEY = 'bk_settings_v2';
 const MENU_KEY = 'bk_menu_categories_v2';
 const STAFF_KEY = 'bk_staff_list_v1';
+const STAFF_ROLES_KEY = 'bk_staff_roles_v1';
+const STAFF_SHIFTS_KEY = 'bk_staff_shifts_v1';
+const CURRENT_USER_KEY = 'bk_current_user_v1';
 const ZOOM_KEY = 'bk_ui_zoom_v1';
 const PRICING_MODES_KEY = 'bk_pricing_modes_v1';
 
@@ -35,18 +43,51 @@ function loadZoom() {
 }
 
 export const INITIAL_STAFF = [
-  { id: 'st-1', name: 'Admin Manager', role: 'Store Manager', shift: 'Morning Shift', status: 'Active', phone: '9865644549', email: 'admin@brostedkozhi.com', ordersHandled: 142 },
-  { id: 'st-2', name: 'Rahul Sharma', role: 'Head Cashier', shift: 'Morning Shift', status: 'Active', phone: '9876543210', email: 'rahul@brostedkozhi.com', ordersHandled: 89 },
-  { id: 'st-3', name: 'Priya Verma', role: 'Counter Assistant', shift: 'Evening Shift', status: 'On Leave', phone: '9845123789', email: 'priya@brostedkozhi.com', ordersHandled: 54 },
-  { id: 'st-4', name: 'Vikram Singh', role: 'Kitchen Chief', shift: 'All Day', status: 'Active', phone: '9789012345', email: 'vikram@brostedkozhi.com', ordersHandled: 210 },
+  { id: 'st-1', name: 'Admin Manager', role: 'Store Manager', shift: 'Morning Shift', status: 'Active', phone: '9865644549', email: 'admin@brostedkozhi.com', username: 'admin', password: 'bk@2024', canLogin: true, ordersHandled: 142 },
+  { id: 'st-2', name: 'Rahul Sharma', role: 'Head Cashier', shift: 'Morning Shift', status: 'Active', phone: '9876543210', email: 'rahul@brostedkozhi.com', username: 'rahul', password: '', canLogin: false, ordersHandled: 89 },
+  { id: 'st-3', name: 'Priya Verma', role: 'Counter Assistant', shift: 'Evening Shift', status: 'On Leave', phone: '9845123789', email: 'priya@brostedkozhi.com', username: 'priya', password: '', canLogin: false, ordersHandled: 54 },
+  { id: 'st-4', name: 'Vikram Singh', role: 'Kitchen Chief', shift: 'All Day', status: 'Active', phone: '9789012345', email: 'vikram@brostedkozhi.com', username: 'vikram', password: '', canLogin: false, ordersHandled: 210 },
 ];
 
 function loadStaff() {
   try {
     const raw = localStorage.getItem(STAFF_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_STAFF;
+    const parsed = raw ? JSON.parse(raw) : INITIAL_STAFF;
+    const normalized = normalizeStaffList(parsed);
+    return normalized.length > 0 ? normalized : INITIAL_STAFF;
   } catch {
     return INITIAL_STAFF;
+  }
+}
+
+function loadStaffRoles() {
+  try {
+    const raw = localStorage.getItem(STAFF_ROLES_KEY);
+    if (!raw) return DEFAULT_STAFF_ROLES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_STAFF_ROLES;
+  } catch {
+    return DEFAULT_STAFF_ROLES;
+  }
+}
+
+function loadStaffShifts() {
+  try {
+    const raw = localStorage.getItem(STAFF_SHIFTS_KEY);
+    if (!raw) return DEFAULT_STAFF_SHIFTS;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_STAFF_SHIFTS;
+  } catch {
+    return DEFAULT_STAFF_SHIFTS;
+  }
+}
+
+function loadCurrentUser() {
+  try {
+    const raw = localStorage.getItem(CURRENT_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -309,6 +350,9 @@ export function BillingProvider({ children }) {
   const [categories, setCategories] = useState(loadCategories);
   const [pricingModes, setPricingModes] = useState(loadPricingModes);
   const [staffList, setStaffList] = useState(loadStaff);
+  const [staffRoles, setStaffRoles] = useState(loadStaffRoles);
+  const [staffShifts, setStaffShifts] = useState(loadStaffShifts);
+  const [currentUser, setCurrentUser] = useState(loadCurrentUser);
   const [zoomLevel, setZoomLevelState] = useState(loadZoom);
   const [zoomHudVisible, setZoomHudVisible] = useState(false);
   const zoomHudTimerRef = useRef(null);
@@ -458,6 +502,32 @@ export function BillingProvider({ children }) {
   }, [staffList]);
 
   useEffect(() => {
+    localStorage.setItem(STAFF_ROLES_KEY, JSON.stringify(staffRoles));
+    if (window.electronAPI?.writeFileData) {
+      window.electronAPI.writeFileData('staff_roles.json', staffRoles);
+    }
+  }, [staffRoles]);
+
+  useEffect(() => {
+    localStorage.setItem(STAFF_SHIFTS_KEY, JSON.stringify(staffShifts));
+    if (window.electronAPI?.writeFileData) {
+      window.electronAPI.writeFileData('staff_shifts.json', staffShifts);
+    }
+  }, [staffShifts]);
+
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(CURRENT_USER_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
     localStorage.setItem(PRICING_MODES_KEY, JSON.stringify(pricingModes));
     if (window.electronAPI?.writeFileData) {
       window.electronAPI.writeFileData('pricing_modes.json', pricingModes);
@@ -465,6 +535,8 @@ export function BillingProvider({ children }) {
   }, [pricingModes]);
 
   const addStaffMember = useCallback((newStaff) => {
+    const cleanUsername = String(newStaff.username || '').trim();
+    const cleanPassword = String(newStaff.password || '');
     const staffObj = {
       id: `st-${Date.now()}`,
       name: newStaff.name,
@@ -473,6 +545,9 @@ export function BillingProvider({ children }) {
       status: newStaff.status || 'Active',
       phone: newStaff.phone || '',
       email: newStaff.email || '',
+      username: cleanUsername,
+      password: cleanPassword,
+      canLogin: Boolean(newStaff.canLogin && cleanUsername && cleanPassword),
       ordersHandled: 0,
       createdAt: new Date().toISOString()
     };
@@ -481,8 +556,41 @@ export function BillingProvider({ children }) {
 
   const updateStaffMember = useCallback((id, updatedFields) => {
     setStaffList((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...updatedFields } : s))
+      prev.map((s) => {
+        if (s.id !== id) return s;
+        const nextUsername =
+          updatedFields.username !== undefined
+            ? String(updatedFields.username || '').trim()
+            : s.username || '';
+        const nextPassword =
+          updatedFields.password !== undefined
+            ? String(updatedFields.password || '')
+            : s.password || '';
+        const nextCanLogin =
+          updatedFields.canLogin !== undefined
+            ? Boolean(updatedFields.canLogin && nextUsername && nextPassword)
+            : Boolean(s.canLogin && nextUsername && nextPassword);
+        return {
+          ...s,
+          ...updatedFields,
+          username: nextUsername,
+          password: nextPassword,
+          canLogin: nextCanLogin,
+        };
+      })
     );
+    setCurrentUser((prev) => {
+      if (!prev || prev.id !== id) return prev;
+      return {
+        ...prev,
+        ...(updatedFields.name !== undefined ? { name: updatedFields.name } : {}),
+        ...(updatedFields.role !== undefined ? { role: updatedFields.role } : {}),
+        ...(updatedFields.shift !== undefined ? { shift: updatedFields.shift } : {}),
+        ...(updatedFields.username !== undefined
+          ? { username: String(updatedFields.username || '').trim() }
+          : {}),
+      };
+    });
   }, []);
 
   const deleteStaffMember = useCallback((id) => {
@@ -501,15 +609,90 @@ export function BillingProvider({ children }) {
     );
   }, []);
 
+  const saveStaffRole = useCallback((roleInput) => {
+    const cleanName = String(roleInput?.name || '').trim();
+    if (!cleanName) return null;
+    const colorKey = roleInput?.colorKey || 'indigo';
+    let renamedFrom = null;
+    let targetId = roleInput?.id;
+
+    setStaffRoles((prev) => {
+      const existing = prev.find((r) => r.id === targetId);
+      if (existing) {
+        if (existing.name !== cleanName) renamedFrom = existing.name;
+        return prev.map((r) => (r.id === existing.id ? { ...r, name: cleanName, colorKey } : r));
+      }
+      targetId = targetId || `role-${Date.now()}`;
+      return [...prev, { id: targetId, name: cleanName, colorKey }];
+    });
+
+    if (renamedFrom) {
+      setStaffList((prev) =>
+        prev.map((s) => (s.role === renamedFrom ? { ...s, role: cleanName } : s))
+      );
+      setCurrentUser((prev) =>
+        prev && prev.role === renamedFrom ? { ...prev, role: cleanName } : prev
+      );
+    }
+    return { id: targetId, name: cleanName, colorKey };
+  }, []);
+
+  const deleteStaffRole = useCallback((roleId) => {
+    setStaffRoles((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((r) => r.id !== roleId);
+    });
+  }, []);
+
+  const saveStaffShift = useCallback((shiftInput) => {
+    const cleanName = String(shiftInput?.name || '').trim();
+    if (!cleanName) return null;
+    const timeRange = String(shiftInput?.timeRange || '').trim();
+    let renamedFrom = null;
+    let targetId = shiftInput?.id;
+
+    setStaffShifts((prev) => {
+      const existing = prev.find((sh) => sh.id === targetId);
+      if (existing) {
+        if (existing.name !== cleanName) renamedFrom = existing.name;
+        return prev.map((sh) =>
+          sh.id === existing.id ? { ...sh, name: cleanName, timeRange } : sh
+        );
+      }
+      targetId = targetId || `shift-${Date.now()}`;
+      return [...prev, { id: targetId, name: cleanName, timeRange }];
+    });
+
+    if (renamedFrom) {
+      setStaffList((prev) =>
+        prev.map((s) => (s.shift === renamedFrom ? { ...s, shift: cleanName } : s))
+      );
+      setCurrentUser((prev) =>
+        prev && prev.shift === renamedFrom ? { ...prev, shift: cleanName } : prev
+      );
+    }
+    return { id: targetId, name: cleanName, timeRange };
+  }, []);
+
+  const deleteStaffShift = useCallback((shiftId) => {
+    setStaffShifts((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((sh) => sh.id !== shiftId);
+    });
+  }, []);
+
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.0',
+      version: '1.0.1',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
       categories,
       pricingModes,
+      staffList,
+      staffRoles,
+      staffShifts,
     };
 
     if (window.electronAPI?.exportBackup) {
@@ -524,7 +707,7 @@ export function BillingProvider({ children }) {
       downloadAnchor.remove();
       return { success: true };
     }
-  }, [orders, storeSettings, categories, pricingModes]);
+  }, [orders, storeSettings, categories, pricingModes, staffList, staffRoles, staffShifts]);
 
   const importBackup = useCallback(async () => {
     let imported = null;
@@ -545,6 +728,15 @@ export function BillingProvider({ children }) {
       if (Array.isArray(imported.categories)) setCategories(imported.categories);
       if (Array.isArray(imported.pricingModes) && imported.pricingModes.length > 0) {
         setPricingModes(imported.pricingModes);
+      }
+      if (Array.isArray(imported.staffList) && imported.staffList.length > 0) {
+        setStaffList(normalizeStaffList(imported.staffList));
+      }
+      if (Array.isArray(imported.staffRoles) && imported.staffRoles.length > 0) {
+        setStaffRoles(imported.staffRoles);
+      }
+      if (Array.isArray(imported.staffShifts) && imported.staffShifts.length > 0) {
+        setStaffShifts(imported.staffShifts);
       }
       return true;
     }
@@ -887,10 +1079,18 @@ export function BillingProvider({ children }) {
     exportBackup,
     importBackup,
     staffList,
+    staffRoles,
+    staffShifts,
+    currentUser,
+    setCurrentUser,
     addStaffMember,
     updateStaffMember,
     deleteStaffMember,
     toggleStaffStatus,
+    saveStaffRole,
+    deleteStaffRole,
+    saveStaffShift,
+    deleteStaffShift,
     zoomLevel,
     zoomIn,
     zoomOut,

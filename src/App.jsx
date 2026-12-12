@@ -59,64 +59,69 @@ function AppShell({ onLogout }) {
           onLogout={onLogout}
         />
 
-        {activeView === 'dashboard' && (
-          <DashboardPage
-            onViewOrder={setInvoiceOrder}
-            onToggleSidebar={handleToggleSidebar}
-            onNavigateOrders={() => setActiveView('orders')}
-          />
-        )}
+        <div
+          key={activeView}
+          className="flex-1 min-w-0 h-full flex overflow-hidden animate-view-switch"
+        >
+          {activeView === 'dashboard' && (
+            <DashboardPage
+              onViewOrder={setInvoiceOrder}
+              onToggleSidebar={handleToggleSidebar}
+              onNavigateOrders={() => setActiveView('orders')}
+            />
+          )}
 
-        {activeView === 'billing' && (
-          <>
-            <ItemsGrid
-              activeCategory={activeCategory}
-              setActiveCategory={setActiveCategory}
+          {activeView === 'billing' && (
+            <>
+              <ItemsGrid
+                activeCategory={activeCategory}
+                setActiveCategory={setActiveCategory}
+                onToggleSidebar={handleToggleSidebar}
+                collapsed={collapsed}
+                onViewOrder={setInvoiceOrder}
+              />
+              <CartPanel onGenerateInvoice={handleGenerateInvoice} />
+            </>
+          )}
+
+          {activeView === 'orders' && (
+            <LiveOrdersPage
+              onViewOrder={setInvoiceOrder}
               onToggleSidebar={handleToggleSidebar}
               collapsed={collapsed}
-              onViewOrder={setInvoiceOrder}
+              onEditOrder={() => setActiveView('billing')}
             />
-            <CartPanel onGenerateInvoice={handleGenerateInvoice} />
-          </>
-        )}
+          )}
 
-        {activeView === 'orders' && (
-          <LiveOrdersPage
-            onViewOrder={setInvoiceOrder}
-            onToggleSidebar={handleToggleSidebar}
-            collapsed={collapsed}
-            onEditOrder={() => setActiveView('billing')}
-          />
-        )}
+          {activeView === 'insights' && (
+            <InsightsPage
+              onViewOrder={setInvoiceOrder}
+              onToggleSidebar={handleToggleSidebar}
+              collapsed={collapsed}
+            />
+          )}
 
-        {activeView === 'insights' && (
-          <InsightsPage
-            onViewOrder={setInvoiceOrder}
-            onToggleSidebar={handleToggleSidebar}
-            collapsed={collapsed}
-          />
-        )}
+          {activeView === 'menu' && (
+            <MenuInventoryPage
+              onToggleSidebar={handleToggleSidebar}
+              collapsed={collapsed}
+            />
+          )}
 
-        {activeView === 'menu' && (
-          <MenuInventoryPage
-            onToggleSidebar={handleToggleSidebar}
-            collapsed={collapsed}
-          />
-        )}
+          {activeView === 'staff' && (
+            <StaffManagementPage
+              onToggleSidebar={handleToggleSidebar}
+              collapsed={collapsed}
+            />
+          )}
 
-        {activeView === 'staff' && (
-          <StaffManagementPage
-            onToggleSidebar={handleToggleSidebar}
-            collapsed={collapsed}
-          />
-        )}
-
-        {activeView === 'settings' && (
-          <SettingsPage
-            onToggleSidebar={handleToggleSidebar}
-            collapsed={collapsed}
-          />
-        )}
+          {activeView === 'settings' && (
+            <SettingsPage
+              onToggleSidebar={handleToggleSidebar}
+              collapsed={collapsed}
+            />
+          )}
+        </div>
       </div>
 
       {invoiceOrder && (
@@ -126,21 +131,27 @@ function AppShell({ onLogout }) {
   );
 }
 
-export default function App() {
+function AppContent() {
   const [authed, setAuthed] = useState(() => localStorage.getItem('bk_auth') === '1');
+  const { setCurrentUser } = useBilling();
 
   const handleLogout = () => {
     localStorage.removeItem('bk_auth');
+    setCurrentUser(null);
     setAuthed(false);
   };
 
+  return authed ? (
+    <AppShell onLogout={handleLogout} />
+  ) : (
+    <LoginPage onLogin={() => setAuthed(true)} />
+  );
+}
+
+export default function App() {
   return (
     <BillingProvider>
-      {authed ? (
-        <AppShell onLogout={handleLogout} />
-      ) : (
-        <LoginPage onLogin={() => setAuthed(true)} />
-      )}
+      <AppContent />
       <ZoomToastHud />
     </BillingProvider>
   );

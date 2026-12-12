@@ -11,15 +11,13 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useBilling } from '../context/BillingContext';
+import { authenticateStaffMember } from '../utils/staffConfig';
 import logo1 from '../assets/Logo/Logo_1.png';
 
-// Hardcoded credentials — change as needed
-const VALID_USER = 'admin';
-const VALID_PASS = 'bk@2024';
 const REMEMBER_KEY = 'bk_remember_user';
 
 export default function LoginPage({ onLogin }) {
-  const { storeSettings } = useBilling();
+  const { storeSettings, staffList, setCurrentUser } = useBilling();
   const displayStoreName = (storeSettings?.storeName || 'Broasted Kozhi').trim();
   const formattedAddress = (storeSettings?.address || '')
     .split(/\r?\n/)
@@ -62,6 +60,7 @@ export default function LoginPage({ onLogin }) {
   const [shakeError, setShakeError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
+  const [signedInName, setSignedInName] = useState('');
   const [focusedField, setFocusedField] = useState(null); // 'username' | 'password' | null
   const [animKey, setAnimKey] = useState(0);
   const [spinReplay, setSpinReplay] = useState(false);
@@ -81,22 +80,32 @@ export default function LoginPage({ onLogin }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     setError('');
-    if (!username.trim() || !password.trim()) {
+    if (!username.trim() || !password) {
       triggerError('Please enter both username and password.');
       return;
     }
     setLoading(true);
     setTimeout(() => {
-      if (username.trim() === VALID_USER && password === VALID_PASS) {
+      const auth = authenticateStaffMember(staffList, username, password);
+      if (auth.ok && auth.staff) {
+        const cleanUser = auth.staff.username || username.trim();
         try {
           if (rememberMe) {
-            localStorage.setItem(REMEMBER_KEY, username.trim());
+            localStorage.setItem(REMEMBER_KEY, cleanUser);
           } else {
             localStorage.removeItem(REMEMBER_KEY);
           }
         } catch {
           // ignore
         }
+        setCurrentUser({
+          id: auth.staff.id,
+          name: auth.staff.name,
+          username: cleanUser,
+          role: auth.staff.role,
+          shift: auth.staff.shift,
+        });
+        setSignedInName(auth.staff.name);
         setLoginSuccess(true);
         localStorage.setItem('bk_auth', '1');
         setTimeout(() => {
@@ -104,9 +113,9 @@ export default function LoginPage({ onLogin }) {
         }, 420);
       } else {
         setLoading(false);
-        triggerError('Invalid username or password. Please try again.');
+        triggerError(auth.message || 'Invalid username or password. Please try again.');
       }
-    }, 680);
+    }, 520);
   };
 
   return (
@@ -302,7 +311,7 @@ export default function LoginPage({ onLogin }) {
                 {loginSuccess ? (
                   <>
                     <CheckCircle2 size={18} className="animate-pop-badge" />
-                    <span>Welcome to Broasted Kozhi!</span>
+                    <span>Welcome, {signedInName || displayStoreName}!</span>
                   </>
                 ) : loading ? (
                   <>
@@ -672,7 +681,7 @@ export default function LoginPage({ onLogin }) {
           )}
           <div className="flex items-center justify-center lg:justify-start gap-4 mt-1 text-[11px] font-bold flex-wrap">
             {formattedPhone && <span className="text-bk-gold">{formattedPhone}</span>}
-            <span className="text-white/70">{displayStoreName} v1.0.0</span>
+            <span className="text-white/70">{displayStoreName} v1.0.1</span>
             <span className="text-white/60">&copy; {new Date().getFullYear()} Lucidargo</span>
           </div>
         </div>

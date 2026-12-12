@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   TrendingUp,
@@ -55,12 +55,84 @@ export default function Sidebar({
   setActiveCategory,
   onLogout
 }) {
-  const { categories } = useBilling();
+  const { categories, currentUser } = useBilling();
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [showConfirmLogout, setShowConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const navListRef = useRef(null);
+  const navItemRefs = useRef({});
   const subCatScrollRef = useRef(null);
+  const [indicator, setIndicator] = useState({ top: 0, height: 0, visible: false });
+  const [catIndicator, setCatIndicator] = useState({ top: 0, left: 0, width: 0, height: 0, visible: false });
+
+  const syncIndicator = useCallback(() => {
+    const container = navListRef.current;
+    const activeEl = navItemRefs.current[activeView];
+    if (!container || !activeEl) return;
+
+    const cRect = container.getBoundingClientRect();
+    const aRect = activeEl.getBoundingClientRect();
+    const top = aRect.top - cRect.top + container.scrollTop;
+    const height = aRect.height;
+
+    setIndicator((prev) => {
+      if (
+        prev.visible &&
+        Math.abs(prev.top - top) < 0.5 &&
+        Math.abs(prev.height - height) < 0.5
+      ) {
+        return prev;
+      }
+      return { top, height, visible: true };
+    });
+  }, [activeView]);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(syncIndicator);
+    const timer = setTimeout(syncIndicator, 220);
+
+    const container = navListRef.current;
+    let observer = null;
+    if (container && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        requestAnimationFrame(syncIndicator);
+      });
+      observer.observe(container);
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      if (observer) observer.disconnect();
+    };
+  }, [activeView, collapsed, categoriesExpanded, isMobile, syncIndicator]);
+
+  const syncCatIndicator = useCallback(() => {
+    if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
+    const container = subCatScrollRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector(`[data-sidebar-cat="${activeCategory}"]`);
+    if (!activeBtn) return;
+
+    const top = activeBtn.offsetTop;
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    const height = activeBtn.offsetHeight;
+
+    setCatIndicator((prev) => {
+      if (
+        prev.visible &&
+        prev.top === top &&
+        prev.left === left &&
+        prev.width === width &&
+        prev.height === height
+      ) {
+        return prev;
+      }
+      return { top, left, width, height, visible: true };
+    });
+  }, [activeCategory, activeView, categoriesExpanded, collapsed]);
 
   useEffect(() => {
     if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
@@ -68,6 +140,10 @@ export default function Sidebar({
     if (!container) return;
     const activeBtn = container.querySelector(`[data-sidebar-cat="${activeCategory}"]`);
     if (!activeBtn) return;
+
+    const raf = requestAnimationFrame(syncCatIndicator);
+    const timer = setTimeout(syncCatIndicator, 180);
+
     const cRect = container.getBoundingClientRect();
     const bRect = activeBtn.getBoundingClientRect();
     const targetTop =
@@ -76,7 +152,21 @@ export default function Sidebar({
       top: Math.max(0, targetTop),
       behavior: 'smooth',
     });
-  }, [activeCategory, activeView, categoriesExpanded, collapsed]);
+
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        requestAnimationFrame(syncCatIndicator);
+      });
+      observer.observe(container);
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      if (observer) observer.disconnect();
+    };
+  }, [activeCategory, activeView, categoriesExpanded, collapsed, syncCatIndicator]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -111,7 +201,10 @@ export default function Sidebar({
     if (id === 'billing') {
       setCategoriesExpanded(true);
     }
-    // On mobile view, automatically hide sidebar drawer after selecting any tab
+    const itemEl = navItemRefs.current[id];
+    if (itemEl) {
+      itemEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
     if (isMobile || window.innerWidth < 768) {
       onToggle?.();
     }
@@ -119,15 +212,12 @@ export default function Sidebar({
 
   const handleCategoryClick = (catId) => {
     setActiveCategory(catId);
-    // On mobile view, automatically hide sidebar drawer after selecting any category
     if (isMobile || window.innerWidth < 768) {
       onToggle?.();
     }
   };
 
   const liveCategories = categories && categories.length > 0 ? categories : [];
-
-  // Determine if full layout text is visible
   const showTextLabels = isMobile ? !collapsed : !collapsed;
 
   return (
@@ -206,33 +296,49 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Navigation List — scrollable */}
-        <div className="flex-1 overflow-y-auto py-3 space-y-0.5 min-h-0">
+        {/* Navigation List — scrollable with smooth sliding active highlight */}
+        <div ref={navListRef} className="relative flex-1 overflow-y-auto py-3 space-y-0.5 min-h-0">
+          {indicator.visible && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 bg-[#242424] border-l-[4px] border-bk-red z-0"
+              style={{
+                height: `${indicator.height}px`,
+                transform: `translate3d(0, ${indicator.top}px, 0)`,
+                transition:
+                  'transform 300ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )}
+
           {NAV_ITEMS.map((item) => {
             const IconComponent = item.icon;
             const isActive = activeView === item.id;
             const showSub = showTextLabels && item.id === 'billing' && isActive && categoriesExpanded;
 
             return (
-              <div key={item.id}>
+              <div key={item.id} className="relative z-10">
                 <div
-                  className={`w-full flex items-center transition-all duration-200 border-l-[4px] ${
+                  ref={(el) => {
+                    if (el) navItemRefs.current[item.id] = el;
+                  }}
+                  className={`w-full flex items-center transition-colors duration-200 border-l-[4px] border-transparent ${
                     isActive
-                      ? 'bg-[#242424] text-white border-bk-red font-semibold'
-                      : 'border-transparent text-[#b8b8b8] hover:text-white hover:bg-[#202020]'
+                      ? 'text-white font-semibold'
+                      : 'text-[#b8b8b8] hover:text-white hover:bg-[#202020]'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => handleNavClick(item.id)}
                     title={item.label}
-                    className={`flex-1 min-w-0 flex items-center gap-3 py-3 text-sm font-medium text-left ${
+                    className={`flex-1 min-w-0 flex items-center gap-3 py-3 text-sm font-medium text-left cursor-pointer ${
                       !showTextLabels ? 'justify-center px-0' : 'px-4'
                     }`}
                   >
                     <IconComponent
                       size={20}
-                      className={`shrink-0 ${
+                      className={`shrink-0 transition-colors duration-200 ${
                         isActive ? 'text-bk-gold' : 'text-gray-400'
                       }`}
                     />
@@ -265,18 +371,31 @@ export default function Sidebar({
                     </p>
                     <div
                       ref={subCatScrollRef}
-                      className="max-h-[240px] overflow-y-auto pl-9 pr-3 pb-2 space-y-0.5 scroll-smooth"
+                      className="relative max-h-[240px] overflow-y-auto pl-9 pr-3 pb-2 space-y-0.5 scroll-smooth"
                       style={{ scrollbarWidth: 'thin', scrollbarColor: '#E4212B #1c1c1c' }}
                     >
+                      {catIndicator.visible && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-0 left-0 bg-bk-red rounded-md shadow z-0"
+                          style={{
+                            width: `${catIndicator.width}px`,
+                            height: `${catIndicator.height}px`,
+                            transform: `translate3d(${catIndicator.left}px, ${catIndicator.top}px, 0)`,
+                            transition:
+                              'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 200ms ease, height 200ms ease',
+                          }}
+                        />
+                      )}
                       {liveCategories.map((cat) => (
                         <button
                           key={cat.id}
                           type="button"
                           data-sidebar-cat={cat.id}
                           onClick={() => handleCategoryClick(cat.id)}
-                          className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
+                          className={`relative z-10 w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-200 cursor-pointer ${
                             activeCategory === cat.id
-                              ? 'bg-bk-red text-white font-bold shadow'
+                              ? 'text-white font-bold'
                               : 'text-[#a8a8a8] hover:text-white hover:bg-[#242424]'
                           }`}
                         >
@@ -293,9 +412,24 @@ export default function Sidebar({
           })}
         </div>
 
-        {/* Bottom Logout Action */}
+        {/* Bottom Signed-in Operator & Logout Action */}
         {onLogout && (
-          <div className="p-3 border-t border-[#262626] bg-[#141414] shrink-0">
+          <div className="p-3 border-t border-[#262626] bg-[#141414] shrink-0 space-y-2">
+            {showTextLabels && currentUser?.name && (
+              <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-[#1f1f1f] border border-[#2f2f2f]">
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-bk-gold to-amber-500 text-[#2A1B1B] font-black text-[11px] flex items-center justify-center shrink-0">
+                  {String(currentUser.name || 'A').slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-extrabold text-white truncate leading-tight">
+                    {currentUser.name}
+                  </p>
+                  <p className="text-[9.5px] font-semibold text-bk-gold/80 truncate leading-tight">
+                    @{currentUser.username || 'staff'} · {currentUser.role || 'Staff'}
+                  </p>
+                </div>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setShowConfirmLogout(true)}

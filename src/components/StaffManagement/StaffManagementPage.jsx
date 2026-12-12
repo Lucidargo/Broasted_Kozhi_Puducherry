@@ -5,6 +5,7 @@ import {
   Users,
   UserPlus,
   Shield,
+  ShieldCheck,
   Clock,
   Search,
   Menu,
@@ -18,36 +19,23 @@ import {
   AlertTriangle,
   Award,
   Sparkles,
-  Briefcase,
+  KeyRound,
+  Lock,
+  Eye,
+  EyeOff,
+  Wand2,
+  Copy,
+  Check,
+  SlidersHorizontal,
+  AtSign,
 } from 'lucide-react';
-
-const ROLE_THEMES = {
-  'Store Manager': {
-    accent: '#E4212B',
-    badgeBg: 'bg-red-50 text-bk-red border-red-200',
-    avatarBg: 'from-[#E4212B] to-[#9E1119] text-white',
-  },
-  'Head Cashier': {
-    accent: '#D97706',
-    badgeBg: 'bg-amber-50 text-amber-800 border-amber-200',
-    avatarBg: 'from-[#F4B324] to-[#D97706] text-[#2A1B1B]',
-  },
-  'Counter Assistant': {
-    accent: '#4F46E5',
-    badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    avatarBg: 'from-indigo-600 to-indigo-800 text-white',
-  },
-  'Kitchen Chief': {
-    accent: '#059669',
-    badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    avatarBg: 'from-emerald-600 to-teal-700 text-white',
-  },
-  'Delivery Executive': {
-    accent: '#0284C7',
-    badgeBg: 'bg-sky-50 text-sky-700 border-sky-200',
-    avatarBg: 'from-sky-500 to-blue-700 text-white',
-  },
-};
+import RolesShiftsStudioModal from './RolesShiftsStudioModal';
+import {
+  getRoleTheme,
+  formatShiftLabel,
+  generateStrongPassword,
+  getPasswordStrength,
+} from '../../utils/staffConfig';
 
 function getInitials(name) {
   const parts = String(name || 'S')
@@ -58,6 +46,15 @@ function getInitials(name) {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
   return (parts[0] || 'S').slice(0, 2).toUpperCase();
+}
+
+function suggestUsername(name) {
+  const clean = String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '');
+  return clean.split('.')[0] || '';
 }
 
 function DutyCircleGauge({ percent, color = '#10B981', size = 42, strokeWidth = 4.5, label }) {
@@ -107,56 +104,171 @@ function DutyCircleGauge({ percent, color = '#10B981', size = 42, strokeWidth = 
   );
 }
 
+function PasswordStrengthMeter({ password }) {
+  const strength = getPasswordStrength(password);
+  return (
+    <div className="space-y-1">
+      <div className="grid grid-cols-4 gap-1.5">
+        {[1, 2, 3, 4].map((seg) => (
+          <div
+            key={seg}
+            className={`h-1.5 rounded-full transition-all duration-200 ${
+              strength.score >= seg ? strength.barColor : 'bg-white/15'
+            }`}
+          />
+        ))}
+      </div>
+      <div className="flex items-center justify-between text-[10px] font-bold">
+        <span className="text-white/55">Password strength</span>
+        <span className={strength.score > 0 ? 'text-bk-gold' : 'text-white/40'}>
+          {strength.label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function StaffManagementPage({ onToggleSidebar }) {
-  const { staffList, addStaffMember, updateStaffMember, deleteStaffMember, toggleStaffStatus } =
-    useBilling();
+  const {
+    staffList,
+    staffRoles,
+    staffShifts,
+    currentUser,
+    addStaffMember,
+    updateStaffMember,
+    deleteStaffMember,
+    toggleStaffStatus,
+    saveStaffRole,
+    deleteStaffRole,
+    saveStaffShift,
+    deleteStaffShift,
+  } = useBilling();
 
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('All'); // 'All' | 'Active' | 'On Leave' | 'Managers' | 'Cashiers'
+  const [activeTab, setActiveTab] = useState('All');
 
-  // Modal states
+  // Card UI states (per-card password reveal & copy feedback)
+  const [revealedCards, setRevealedCards] = useState({});
+  const [copiedId, setCopiedId] = useState(null);
+
+  // Add / Edit Staff Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
+  const [formError, setFormError] = useState('');
+  const [showFormPassword, setShowFormPassword] = useState(false);
+  const [copiedFormPass, setCopiedFormPass] = useState(false);
+
+  // Quick Login Credentials Modal states
+  const [credentialsTarget, setCredentialsTarget] = useState(null);
+  const [credForm, setCredForm] = useState({ username: '', password: '', canLogin: true });
+  const [credError, setCredError] = useState('');
+  const [showCredPassword, setShowCredPassword] = useState(false);
+
+  // Roles & Shifts Studio Modal states
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState('roles');
+  const [studioLaunchKey, setStudioLaunchKey] = useState(0);
+
+  // Delete confirmation modal
   const [deleteConfirmStaff, setDeleteConfirmStaff] = useState(null);
+
+  const defaultRoleName = staffRoles[0]?.name || 'Counter Assistant';
+  const defaultShiftName = staffShifts[0]?.name || 'Morning Shift';
 
   const [form, setForm] = useState({
     name: '',
-    role: 'Counter Assistant',
-    shift: 'Morning Shift',
+    role: defaultRoleName,
+    shift: defaultShiftName,
     status: 'Active',
     phone: '',
     email: '',
+    canLogin: true,
+    username: '',
+    password: '',
   });
+
+  const openStudio = (tab = 'roles') => {
+    setStudioTab(tab);
+    setStudioLaunchKey((k) => k + 1);
+    setStudioOpen(true);
+  };
 
   const handleOpenAddModal = () => {
     setEditingStaff(null);
+    setFormError('');
+    setShowFormPassword(false);
     setForm({
       name: '',
-      role: 'Counter Assistant',
-      shift: 'Morning Shift',
+      role: staffRoles[2]?.name || defaultRoleName,
+      shift: defaultShiftName,
       status: 'Active',
       phone: '',
       email: '',
+      canLogin: true,
+      username: '',
+      password: generateStrongPassword(),
     });
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (staff) => {
     setEditingStaff(staff);
+    setFormError('');
+    setShowFormPassword(false);
     setForm({
       name: staff.name || '',
-      role: staff.role || 'Counter Assistant',
-      shift: staff.shift || 'Morning Shift',
+      role: staff.role || defaultRoleName,
+      shift: staff.shift || defaultShiftName,
       status: staff.status || 'Active',
       phone: staff.phone || '',
       email: staff.email || '',
+      canLogin: Boolean(staff.canLogin && staff.username && staff.password),
+      username: staff.username || suggestUsername(staff.name),
+      password: staff.password || '',
     });
     setIsModalOpen(true);
   };
 
+  const findUsernameConflict = (candidateUsername, excludeId = null) => {
+    const clean = String(candidateUsername || '').trim().toLowerCase();
+    if (!clean) return null;
+    return (staffList || []).find(
+      (s) =>
+        s.id !== excludeId &&
+        String(s.username || '').trim().toLowerCase() === clean &&
+        s.canLogin !== false
+    );
+  };
+
+  const formUsernameConflict = form.canLogin
+    ? findUsernameConflict(form.username, editingStaff?.id)
+    : null;
+
   const handleSaveForm = (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    setFormError('');
+    if (!form.name.trim()) {
+      setFormError('Please enter staff member full name.');
+      return;
+    }
+
+    const cleanUsername = form.username.trim();
+    const cleanPassword = form.password;
+
+    if (form.canLogin) {
+      if (!cleanUsername) {
+        setFormError('Please enter a Login Username or turn off POS Login Access.');
+        return;
+      }
+      if (!cleanPassword || cleanPassword.length < 4) {
+        setFormError('Password must be at least 4 characters long.');
+        return;
+      }
+      if (formUsernameConflict) {
+        setFormError(`Username "@${cleanUsername}" is already assigned to ${formUsernameConflict.name}.`);
+        return;
+      }
+    }
 
     const cleanData = {
       name: form.name.trim(),
@@ -165,6 +277,9 @@ export default function StaffManagementPage({ onToggleSidebar }) {
       status: form.status,
       phone: form.phone.trim(),
       email: form.email.trim(),
+      canLogin: Boolean(form.canLogin),
+      username: cleanUsername,
+      password: cleanPassword,
     };
 
     if (editingStaff) {
@@ -174,6 +289,61 @@ export default function StaffManagementPage({ onToggleSidebar }) {
     }
 
     setIsModalOpen(false);
+  };
+
+  const handleOpenCredentialsModal = (staff) => {
+    setCredentialsTarget(staff);
+    setCredError('');
+    setShowCredPassword(false);
+    setCredForm({
+      username: staff.username || suggestUsername(staff.name),
+      password: staff.password || generateStrongPassword(),
+      canLogin: staff.canLogin !== undefined ? Boolean(staff.canLogin) : true,
+    });
+  };
+
+  const credUsernameConflict = credForm.canLogin
+    ? findUsernameConflict(credForm.username, credentialsTarget?.id)
+    : null;
+
+  const handleSaveCredentials = (e) => {
+    e.preventDefault();
+    if (!credentialsTarget) return;
+    setCredError('');
+
+    const cleanUsername = credForm.username.trim();
+    const cleanPassword = credForm.password;
+
+    if (credForm.canLogin) {
+      if (!cleanUsername) {
+        setCredError('Please enter a login username.');
+        return;
+      }
+      if (!cleanPassword || cleanPassword.length < 4) {
+        setCredError('Password must be at least 4 characters.');
+        return;
+      }
+      if (credUsernameConflict) {
+        setCredError(`"@${cleanUsername}" is already used by ${credUsernameConflict.name}.`);
+        return;
+      }
+    }
+
+    updateStaffMember(credentialsTarget.id, {
+      username: cleanUsername,
+      password: cleanPassword,
+      canLogin: Boolean(credForm.canLogin),
+    });
+    setCredentialsTarget(null);
+  };
+
+  const handleCopyCredentials = (id, username, password) => {
+    const text = `Username: ${username}\nPassword: ${password}`;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1600);
   };
 
   const handleConfirmDelete = () => {
@@ -187,6 +357,9 @@ export default function StaffManagementPage({ onToggleSidebar }) {
     const safeList = staffList || [];
     const active = safeList.filter((s) => s.status === 'Active').length;
     const onLeave = safeList.filter((s) => s.status === 'On Leave').length;
+    const loginEnabled = safeList.filter(
+      (s) => s.canLogin !== false && Boolean(s.username) && Boolean(s.password)
+    ).length;
     const managers = safeList.filter((s) => s.role.toLowerCase().includes('manager')).length;
     const cashiers = safeList.filter(
       (s) => s.role.toLowerCase().includes('cashier') || s.role.toLowerCase().includes('counter')
@@ -200,6 +373,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
       total: safeList.length,
       active,
       onLeave,
+      loginEnabled,
       managers,
       cashiers,
       totalBills,
@@ -212,16 +386,17 @@ export default function StaffManagementPage({ onToggleSidebar }) {
     const matchesQuery =
       s.name.toLowerCase().includes(q) ||
       s.role.toLowerCase().includes(q) ||
+      (s.username && s.username.toLowerCase().includes(q)) ||
       (s.phone && s.phone.includes(query)) ||
       (s.email && s.email.toLowerCase().includes(q)) ||
       s.shift.toLowerCase().includes(q);
 
     if (!matchesQuery) return false;
     if (activeTab === 'Active') return s.status === 'Active';
+    if (activeTab === 'Login Access')
+      return s.canLogin !== false && Boolean(s.username) && Boolean(s.password);
     if (activeTab === 'On Leave') return s.status === 'On Leave';
     if (activeTab === 'Managers') return s.role.toLowerCase().includes('manager');
-    if (activeTab === 'Cashiers')
-      return s.role.toLowerCase().includes('cashier') || s.role.toLowerCase().includes('counter');
 
     return true;
   });
@@ -232,12 +407,15 @@ export default function StaffManagementPage({ onToggleSidebar }) {
       ? Math.round(((Number(counts.topStaff.ordersHandled) || 0) / counts.totalBills) * 100)
       : 0;
 
+  const modalRoleTheme = getRoleTheme(form.role, staffRoles);
+  const modalFormStrengthTarget = form.password;
+
   return (
     <div className="flex-1 h-full overflow-y-auto bg-gradient-to-b from-[#fffaf2] to-[#fbf3e6] p-3 sm:p-6 flex flex-col gap-4 animate-pos-enter">
       {/* ── Flagship Header Banner ── */}
       <div className="relative bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-bk-gold/30 shrink-0 overflow-hidden">
         <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-bk-red via-bk-gold to-bk-red" />
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 pt-0.5">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 sm:gap-4 pt-0.5">
           <div className="flex items-center gap-3.5">
             <button
               type="button"
@@ -258,25 +436,39 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                   <Sparkles size={10} /> {counts.active} On Duty
                 </span>
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold bg-amber-50 text-amber-800 border border-bk-gold/45 px-2.5 py-0.5 rounded-full">
+                  <ShieldCheck size={11} /> POS Login Linked
+                </span>
               </div>
               <p className="text-xs text-bk-charcoal/60 mt-0.5">
-                Team roster, shift schedules, live duty availability, and billing performance.
+                Team roster, customizable roles &amp; shifts, live duty status, and Sign-In credentials.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="btn-sheen w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-r from-bk-red to-bk-red-dark text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-[0_6px_16px_rgba(228,33,43,0.28)] hover:shadow-[0_10px_22px_rgba(228,33,43,0.36)] hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0"
-          >
-            <UserPlus size={17} />
-            <span>Add Staff Member</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+            <button
+              type="button"
+              onClick={() => openStudio('roles')}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-[#2A1B1B] hover:bg-black text-bk-gold font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl border border-bk-gold/40 shadow-sm hover:-translate-y-0.5 transition-all duration-200 active:scale-95 cursor-pointer"
+            >
+              <SlidersHorizontal size={16} />
+              <span>Roles &amp; Shifts</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="btn-sheen flex-1 sm:flex-none flex items-center justify-center gap-2 bg-gradient-to-r from-bk-red to-bk-red-dark text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-[0_6px_16px_rgba(228,33,43,0.28)] hover:shadow-[0_10px_22px_rgba(228,33,43,0.36)] hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+            >
+              <UserPlus size={17} />
+              <span>Add Staff Member</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* ── Symmetrical KPI Cards with Circular Gauges ── */}
+      {/* ── Symmetrical KPI Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         <div className="bg-white px-4 py-3.5 rounded-2xl border border-bk-gold/25 border-l-4 border-l-indigo-600 shadow-sm flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
           <div className="flex items-center justify-between gap-2">
@@ -293,7 +485,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
             </div>
           </div>
           <p className="text-[11px] font-semibold text-gray-500 mt-2 pt-1.5 border-t border-gray-100 truncate">
-            {counts.managers} Manager · {counts.cashiers} Counter/Cashier
+            {staffRoles.length} Roles · {staffShifts.length} Shifts configured
           </p>
         </div>
 
@@ -310,7 +502,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
             <DutyCircleGauge percent={activeRatioPct} color="#10B981" />
           </div>
           <p className="text-[11px] font-semibold text-gray-500 mt-2 pt-1.5 border-t border-gray-100 truncate">
-            {activeRatioPct}% workforce currently active
+            {counts.onLeave} currently on leave
           </p>
         </div>
 
@@ -318,18 +510,20 @@ export default function StaffManagementPage({ onToggleSidebar }) {
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-widest">
-                On Leave
+                POS Login Access
               </p>
               <h3 className="text-2xl font-black text-amber-600 mt-0.5 tabular-nums">
-                {counts.onLeave} Staff
+                {counts.loginEnabled} Logins
               </h3>
             </div>
             <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center shrink-0 border border-amber-100">
-              <Clock size={20} />
+              <KeyRound size={20} />
             </div>
           </div>
           <p className="text-[11px] font-semibold text-gray-500 mt-2 pt-1.5 border-t border-gray-100 truncate">
-            {counts.onLeave === 0 ? 'All team members available' : 'Toggle status on any card'}
+            {currentUser?.name
+              ? `Signed in: @${currentUser.username || currentUser.name}`
+              : 'Synced with Login Screen'}
           </p>
         </div>
 
@@ -359,9 +553,9 @@ export default function StaffManagementPage({ onToggleSidebar }) {
           {[
             { id: 'All', count: counts.total },
             { id: 'Active', count: counts.active },
+            { id: 'Login Access', count: counts.loginEnabled },
             { id: 'On Leave', count: counts.onLeave },
             { id: 'Managers', count: counts.managers },
-            { id: 'Cashiers', count: counts.cashiers },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -391,7 +585,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, role, phone, shift…"
+            placeholder="Search name, @username, role, shift…"
             className="w-full pl-9 pr-8 py-2 text-xs bg-[#fffaf2] focus:bg-white rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red transition font-semibold text-bk-charcoal"
           />
           {query && (
@@ -420,12 +614,16 @@ export default function StaffManagementPage({ onToggleSidebar }) {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-4">
           {filteredStaff.map((staff, idx) => {
-            const theme = ROLE_THEMES[staff.role] || ROLE_THEMES['Counter Assistant'];
+            const theme = getRoleTheme(staff.role, staffRoles);
             const isActive = staff.status === 'Active';
             const bills = Number(staff.ordersHandled) || 0;
             const sharePct =
               counts.totalBills > 0 ? Math.round((bills / counts.totalBills) * 100) : 0;
             const isTopPerformer = counts.topStaff && counts.topStaff.id === staff.id && bills > 0;
+            const hasLogin = staff.canLogin !== false && Boolean(staff.username) && Boolean(staff.password);
+            const isPassVisible = Boolean(revealedCards[staff.id]);
+            const isCurrentOperator = currentUser?.id === staff.id;
+            const shiftText = formatShiftLabel(staff.shift, staffShifts);
 
             return (
               <div
@@ -436,11 +634,10 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                 {/* Role-colored top accent strip */}
                 <div className="h-1.5 w-full" style={{ background: theme.accent }} />
 
-                <div className="p-5 flex-1 space-y-4">
+                <div className="p-5 flex-1 space-y-3.5">
                   {/* Profile Top Row */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      {/* Avatar Initials + Live Dot */}
                       <div className="relative shrink-0">
                         <div
                           className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${theme.avatarBg} font-black text-lg flex items-center justify-center shadow-md`}
@@ -465,6 +662,11 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                               <Award size={10} className="text-bk-gold-dark" /> Top
                             </span>
                           )}
+                          {isCurrentOperator && (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-full">
+                              You
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -474,9 +676,9 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                             <Shield size={11} />
                             {staff.role}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-bk-charcoal/70 bg-[#fffaf2] border border-bk-gold/30 px-2 py-0.5 rounded-full">
-                            <Briefcase size={10.5} className="text-bk-gold-dark" />
-                            {staff.shift}
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-bk-charcoal/75 bg-[#fffaf2] border border-bk-gold/30 px-2.5 py-0.5 rounded-full">
+                            <Clock size={10.5} className="text-bk-gold-dark shrink-0" />
+                            {shiftText}
                           </span>
                         </div>
                       </div>
@@ -537,10 +739,80 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                       />
                     </div>
                   </div>
+
+                  {/* POS Sign-In Credentials Strip */}
+                  {hasLogin ? (
+                    <div className="rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-[#2A1B1B] to-[#3a2424] text-white border border-bk-gold/35 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 px-2 py-0.5 rounded-full">
+                          <ShieldCheck size={11} /> Login Active
+                        </span>
+                        <span className="text-xs font-extrabold text-bk-gold truncate">
+                          @{staff.username}
+                        </span>
+                        <span className="text-xs font-mono text-white/85 bg-white/10 px-2 py-0.5 rounded-md">
+                          {isPassVisible ? staff.password : '••••••••'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedCards((prev) => ({
+                              ...prev,
+                              [staff.id]: !prev[staff.id],
+                            }))
+                          }
+                          title={isPassVisible ? 'Hide password' : 'Show password'}
+                          className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                        >
+                          {isPassVisible ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyCredentials(staff.id, staff.username, staff.password)
+                          }
+                          title="Copy username & password"
+                          className="p-1.5 rounded-lg text-white/70 hover:text-bk-gold hover:bg-white/10 transition cursor-pointer"
+                        >
+                          {copiedId === staff.id ? (
+                            <Check size={14} className="text-emerald-400" />
+                          ) : (
+                            <Copy size={14} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCredentialsModal(staff)}
+                          className="ml-1 inline-flex items-center gap-1 text-[11px] font-extrabold bg-bk-gold text-[#2A1B1B] hover:bg-amber-300 px-2.5 py-1 rounded-lg transition active:scale-95 cursor-pointer"
+                        >
+                          <KeyRound size={11} />
+                          <span>Update</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl px-3.5 py-2.5 bg-[#faf6ef] border border-dashed border-bk-gold/45 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-bk-charcoal/65">
+                        <Lock size={13} className="text-bk-gold-dark shrink-0" />
+                        <span>Roster Only · POS Login not enabled</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCredentialsModal(staff)}
+                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-bk-red bg-white hover:bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg transition active:scale-95 cursor-pointer shrink-0"
+                      >
+                        <KeyRound size={11} />
+                        <span>Create Login</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card Footer Actions */}
-                <div className="px-5 py-3 bg-[#fffcf7] border-t border-bk-gold/20 flex items-center justify-between gap-2">
+                <div className="px-5 py-3 bg-[#fffcf7] border-t border-bk-gold/20 flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => toggleStaffStatus(staff.id)}
@@ -560,6 +832,15 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                   </button>
 
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCredentialsModal(staff)}
+                      className="flex items-center gap-1 text-xs font-extrabold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-bk-gold/45 px-3 py-1.5 rounded-xl transition active:scale-95 cursor-pointer"
+                    >
+                      <KeyRound size={13.5} />
+                      <span>Login</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => handleOpenEditModal(staff)}
@@ -585,7 +866,7 @@ export default function StaffManagementPage({ onToggleSidebar }) {
         </div>
       )}
 
-      {/* ── Add / Edit Staff Member Modal (Portaled Full-Viewport Blur) ── */}
+      {/* ── Add / Edit Staff Member Modal (Stunning 2-Panel Layout) ── */}
       {isModalOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -595,144 +876,387 @@ export default function StaffManagementPage({ onToggleSidebar }) {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-bk-gold/40 max-w-lg w-full overflow-hidden text-left animate-fadeSlideUp"
+              className="bg-white rounded-3xl shadow-2xl border border-bk-gold/40 max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden text-left animate-fadeSlideUp"
             >
+              {/* Modal Top Hero Bar */}
               <div
-                className="px-6 py-4 flex items-center justify-between border-b border-bk-gold/30"
+                className="px-6 py-4 flex items-center justify-between border-b border-bk-gold/30 shrink-0"
                 style={{ background: 'linear-gradient(135deg, #2A1B1B 0%, #3d2020 100%)' }}
               >
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-                  <UserPlus size={20} className="text-bk-gold" />
-                  {editingStaff ? 'Edit Staff Member' : 'Add New Staff Member'}
-                </h2>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${modalRoleTheme.avatarBg} font-black text-base flex items-center justify-center shadow-md shrink-0`}
+                  >
+                    {getInitials(form.name || 'Staff')}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-extrabold text-white leading-tight">
+                        {editingStaff ? 'Edit Staff & Login Access' : 'Add Staff Member'}
+                      </h2>
+                      <span
+                        className={`inline-flex items-center gap-1 font-extrabold px-2 py-0.5 rounded-full border text-[10px] ${modalRoleTheme.badgeBg}`}
+                      >
+                        <Shield size={10} />
+                        {form.role}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-white/65 truncate mt-0.5">
+                      Configure profile, designation role, shift schedule &amp; POS login credentials
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="text-white/60 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition"
+                  className="text-white/60 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition shrink-0"
                 >
                   <X size={18} />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveForm} className="p-6 space-y-4">
-                <div>
-                  <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                    Full Name <span className="text-bk-red">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g. Rahul Sharma"
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
-                  />
-                </div>
+              <form onSubmit={handleSaveForm} className="overflow-y-auto flex-1 p-5 sm:p-6 space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.95fr] gap-5 items-start">
+                  {/* Left Panel: Profile, Role & Shift */}
+                  <div className="space-y-4">
+                    <div>
+                      <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
+                        Full Name <span className="text-bk-red">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.name}
+                        onChange={(e) => {
+                          const nextName = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            name: nextName,
+                            username:
+                              !editingStaff &&
+                              (!prev.username || prev.username === suggestUsername(prev.name))
+                                ? suggestUsername(nextName)
+                                : prev.username,
+                          }));
+                          setFormError('');
+                        }}
+                        placeholder="e.g. Rahul Sharma"
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
+                      />
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                      Designation Role
-                    </label>
-                    <select
-                      value={form.role}
-                      onChange={(e) => setForm({ ...form, role: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
-                    >
-                      <option value="Store Manager">Store Manager</option>
-                      <option value="Head Cashier">Head Cashier</option>
-                      <option value="Counter Assistant">Counter Assistant</option>
-                      <option value="Kitchen Chief">Kitchen Chief</option>
-                      <option value="Delivery Executive">Delivery Executive</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                      Shift Schedule
-                    </label>
-                    <select
-                      value={form.shift}
-                      onChange={(e) => setForm({ ...form, shift: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
-                    >
-                      <option value="Morning Shift">Morning Shift (8 AM - 4 PM)</option>
-                      <option value="Evening Shift">Evening Shift (4 PM - 11 PM)</option>
-                      <option value="Night Shift">Night Shift (11 PM - 7 AM)</option>
-                      <option value="All Day">All Day / Full Shift</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                      Phone Number
-                    </label>
-                    <input
-                      type="text"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                      placeholder="e.g. 9876543210"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                      Duty Status
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { val: 'Active', label: 'Active' },
-                        { val: 'On Leave', label: 'On Leave' },
-                      ].map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          onClick={() => setForm({ ...form, status: opt.val })}
-                          className={`py-2.5 rounded-xl text-xs font-extrabold border transition ${
-                            form.status === opt.val
-                              ? opt.val === 'Active'
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                : 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                              : 'bg-[#fffaf2] text-gray-600 border-bk-gold/40'
-                          }`}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider">
+                            Designation Role
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => openStudio('roles')}
+                            className="inline-flex items-center gap-1 text-[10px] font-extrabold text-bk-red bg-red-50 hover:bg-bk-red hover:text-white border border-red-200 px-2 py-0.5 rounded-full transition cursor-pointer"
+                          >
+                            <SlidersHorizontal size={9.5} />
+                            <span>Manage</span>
+                          </button>
+                        </div>
+                        <select
+                          value={form.role}
+                          onChange={(e) => setForm({ ...form, role: e.target.value })}
+                          className="w-full px-3 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
                         >
-                          {opt.label}
-                        </button>
-                      ))}
+                          {staffRoles.map((r) => (
+                            <option key={r.id} value={r.name}>
+                              {r.name}
+                            </option>
+                          ))}
+                          {!staffRoles.some((r) => r.name === form.role) && form.role && (
+                            <option value={form.role}>{form.role}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider">
+                            Shift Schedule
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => openStudio('shifts')}
+                            className="inline-flex items-center gap-1 text-[10px] font-extrabold text-bk-red bg-red-50 hover:bg-bk-red hover:text-white border border-red-200 px-2 py-0.5 rounded-full transition cursor-pointer"
+                          >
+                            <SlidersHorizontal size={9.5} />
+                            <span>Manage</span>
+                          </button>
+                        </div>
+                        <select
+                          value={form.shift}
+                          onChange={(e) => setForm({ ...form, shift: e.target.value })}
+                          className="w-full px-3 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
+                        >
+                          {staffShifts.map((sh) => (
+                            <option key={sh.id} value={sh.name}>
+                              {sh.timeRange ? `${sh.name} (${sh.timeRange})` : sh.name}
+                            </option>
+                          ))}
+                          {!staffShifts.some((sh) => sh.name === form.shift) && form.shift && (
+                            <option value={form.shift}>{form.shift}</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
+                          Phone Number
+                        </label>
+                        <input
+                          type="text"
+                          value={form.phone}
+                          onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                          placeholder="e.g. 9876543210"
+                          className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
+                          Duty Status
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { val: 'Active', label: 'Active' },
+                            { val: 'On Leave', label: 'On Leave' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => setForm({ ...form, status: opt.val })}
+                              className={`py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                                form.status === opt.val
+                                  ? opt.val === 'Active'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                    : 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                                  : 'bg-[#fffaf2] text-gray-600 border-bk-gold/40'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
+                        Email Address (Optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={form.email}
+                        onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder="e.g. rahul@brostedkozhi.com"
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
+                      />
                     </div>
                   </div>
+
+                  {/* Right Panel: Sign-In Credentials Card */}
+                  <div
+                    className="rounded-2xl p-4 sm:p-5 text-white border border-bk-gold/40 shadow-md space-y-4"
+                    style={{
+                      background: 'linear-gradient(155deg, #241717 0%, #352020 55%, #1e1414 100%)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-bk-gold/15 border border-bk-gold/40 text-bk-gold flex items-center justify-center shrink-0">
+                          <KeyRound size={16} />
+                        </div>
+                        <div>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-white">
+                            POS Login Access
+                          </h3>
+                          <p className="text-[10px] text-white/60">Linked with Sign-In screen</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={form.canLogin}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            canLogin: !prev.canLogin,
+                            username: prev.username || suggestUsername(prev.name),
+                            password: prev.password || generateStrongPassword(),
+                          }))
+                        }
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
+                          form.canLogin ? 'bg-emerald-500' : 'bg-white/20'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                            form.canLogin ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {form.canLogin ? (
+                      <div className="space-y-3.5">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="text-[10.5px] font-extrabold text-bk-gold uppercase tracking-wider">
+                              Login Username <span className="text-rose-400">*</span>
+                            </label>
+                            {form.username.trim() && (
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  formUsernameConflict ? 'text-rose-300' : 'text-emerald-300'
+                                }`}
+                              >
+                                {formUsernameConflict
+                                  ? `Used by ${formUsernameConflict.name}`
+                                  : 'Available'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="relative">
+                            <AtSign
+                              size={14}
+                              className="absolute left-3 top-1/2 -translate-y-1/2 text-bk-gold/80"
+                            />
+                            <input
+                              type="text"
+                              value={form.username}
+                              onChange={(e) => {
+                                setForm({ ...form, username: e.target.value });
+                                setFormError('');
+                              }}
+                              placeholder="e.g. admin or rahul"
+                              className="w-full pl-8 pr-3 py-2.5 text-sm bg-white/10 focus:bg-white/15 text-white placeholder:text-white/35 rounded-xl border border-white/20 focus:border-bk-gold outline-none font-bold transition"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="text-[10.5px] font-extrabold text-bk-gold uppercase tracking-wider">
+                              Login Password <span className="text-rose-400">*</span>
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const pw = generateStrongPassword();
+                                  setForm((prev) => ({ ...prev, password: pw }));
+                                  setShowFormPassword(true);
+                                  setFormError('');
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-extrabold bg-bk-gold text-[#2A1B1B] hover:bg-amber-300 px-2 py-0.5 rounded-md transition cursor-pointer"
+                              >
+                                <Wand2 size={10} />
+                                <span>Generate</span>
+                              </button>
+                              {form.password && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (navigator?.clipboard?.writeText) {
+                                      navigator.clipboard
+                                        .writeText(
+                                          `Username: ${form.username}\nPassword: ${form.password}`
+                                        )
+                                        .catch(() => {});
+                                    }
+                                    setCopiedFormPass(true);
+                                    setTimeout(() => setCopiedFormPass(false), 1400);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded-md transition cursor-pointer"
+                                >
+                                  {copiedFormPass ? <Check size={10} /> : <Copy size={10} />}
+                                  <span>{copiedFormPass ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="relative">
+                            <Lock
+                              size={14}
+                              className="absolute left-3 top-1/2 -translate-y-1/2 text-bk-gold/80"
+                            />
+                            <input
+                              type={showFormPassword ? 'text' : 'password'}
+                              value={form.password}
+                              onChange={(e) => {
+                                setForm({ ...form, password: e.target.value });
+                                setFormError('');
+                              }}
+                              placeholder="Enter login password"
+                              className="w-full pl-8 pr-10 py-2.5 text-sm bg-white/10 focus:bg-white/15 text-white placeholder:text-white/35 rounded-xl border border-white/20 focus:border-bk-gold outline-none font-bold transition"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowFormPassword((v) => !v)}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-bk-gold transition cursor-pointer"
+                              title={showFormPassword ? 'Hide password' : 'Show password'}
+                            >
+                              {showFormPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <PasswordStrengthMeter password={modalFormStrengthTarget} />
+
+                        <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 px-3 py-2 flex items-start gap-2 text-[11px] text-emerald-100 leading-snug">
+                          <ShieldCheck size={14} className="text-emerald-300 shrink-0 mt-0.5" />
+                          <span>
+                            Saving updates the Sign-In page immediately. Staff marked{' '}
+                            <strong>On Leave</strong> cannot log in until set Active.
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="py-6 text-center space-y-3">
+                        <div className="w-11 h-11 rounded-2xl bg-white/10 text-bk-gold flex items-center justify-center mx-auto">
+                          <Lock size={20} />
+                        </div>
+                        <p className="text-xs text-white/75 leading-relaxed">
+                          POS sign-in is disabled for this staff member. Enable it above if they
+                          need a username &amp; password for the Login Screen.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div>
-                  <label className="text-[11px] font-extrabold text-bk-charcoal/75 uppercase tracking-wider block mb-1.5">
-                    Email Address (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder="e.g. rahul@brostedkozhi.com"
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#fffaf2] rounded-xl border border-bk-gold/40 outline-none focus:border-bk-red font-semibold transition"
-                  />
-                </div>
+                {formError && (
+                  <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                    <AlertTriangle size={15} className="shrink-0 text-bk-red" />
+                    <span>{formError}</span>
+                  </div>
+                )}
 
                 <div className="pt-3 flex items-center justify-end gap-3 border-t border-gray-100">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="px-4 py-2.5 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-100 transition"
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-100 transition cursor-pointer"
                   >
                     Cancel
                   </button>
 
                   <button
                     type="submit"
-                    className="btn-sheen px-6 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-bk-red to-bk-red-dark text-white shadow-md transition active:scale-95"
+                    className="btn-sheen px-6 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-bk-red to-bk-red-dark text-white shadow-md transition active:scale-95 cursor-pointer"
                   >
-                    {editingStaff ? 'Save Changes' : 'Add Staff Member'}
+                    {editingStaff ? 'Save Staff & Credentials' : 'Add Staff Member'}
                   </button>
                 </div>
               </form>
@@ -741,7 +1265,220 @@ export default function StaffManagementPage({ onToggleSidebar }) {
           document.body
         )}
 
-      {/* ── Delete Confirmation Modal (Portaled Full-Viewport Blur) ── */}
+      {/* ── Quick Login Credentials Modal (Direct Password & Username Update) ── */}
+      {credentialsTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10005] bg-black/65 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setCredentialsTarget(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl shadow-2xl border border-bk-gold/40 max-w-md w-full overflow-hidden text-left animate-fadeSlideUp"
+            >
+              <div
+                className="px-6 py-4 flex items-center justify-between border-b border-bk-gold/30"
+                style={{ background: 'linear-gradient(135deg, #2A1B1B 0%, #3d2020 100%)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-bk-gold/15 border border-bk-gold/40 text-bk-gold flex items-center justify-center shrink-0">
+                    <KeyRound size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-black text-white truncate">
+                      Login Credentials — {credentialsTarget.name}
+                    </h2>
+                    <p className="text-[11px] text-white/65 truncate">
+                      {credentialsTarget.role} · Syncs directly with Login Screen
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCredentialsTarget(null)}
+                  className="text-white/60 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveCredentials} className="p-6 space-y-4">
+                <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#fffaf2] border border-bk-gold/35">
+                  <div>
+                    <p className="text-xs font-extrabold text-bk-charcoal">
+                      Allow POS Sign-In
+                    </p>
+                    <p className="text-[11px] text-bk-charcoal/60">
+                      Turn on to let {credentialsTarget.name} log in
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={credForm.canLogin}
+                    onClick={() =>
+                      setCredForm((prev) => ({
+                        ...prev,
+                        canLogin: !prev.canLogin,
+                      }))
+                    }
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
+                      credForm.canLogin ? 'bg-emerald-600' : 'bg-gray-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        credForm.canLogin ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {credForm.canLogin && (
+                  <div
+                    className="rounded-2xl p-4 text-white space-y-3.5 border border-bk-gold/35"
+                    style={{
+                      background: 'linear-gradient(155deg, #241717 0%, #352020 100%)',
+                    }}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10.5px] font-extrabold text-bk-gold uppercase tracking-wider">
+                          Username
+                        </label>
+                        {credForm.username.trim() && (
+                          <span
+                            className={`text-[10px] font-bold ${
+                              credUsernameConflict ? 'text-rose-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {credUsernameConflict
+                              ? `Used by ${credUsernameConflict.name}`
+                              : 'Available'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <AtSign
+                          size={14}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-bk-gold/80"
+                        />
+                        <input
+                          type="text"
+                          value={credForm.username}
+                          onChange={(e) => {
+                            setCredForm({ ...credForm, username: e.target.value });
+                            setCredError('');
+                          }}
+                          placeholder="e.g. admin"
+                          className="w-full pl-8 pr-3 py-2.5 text-sm bg-white/10 focus:bg-white/15 text-white placeholder:text-white/35 rounded-xl border border-white/20 focus:border-bk-gold outline-none font-bold transition"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10.5px] font-extrabold text-bk-gold uppercase tracking-wider">
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCredForm((prev) => ({
+                              ...prev,
+                              password: generateStrongPassword(),
+                            }));
+                            setShowCredPassword(true);
+                            setCredError('');
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-extrabold bg-bk-gold text-[#2A1B1B] hover:bg-amber-300 px-2 py-0.5 rounded-md transition cursor-pointer"
+                        >
+                          <Wand2 size={10} />
+                          <span>Generate Strong</span>
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Lock
+                          size={14}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-bk-gold/80"
+                        />
+                        <input
+                          type={showCredPassword ? 'text' : 'password'}
+                          value={credForm.password}
+                          onChange={(e) => {
+                            setCredForm({ ...credForm, password: e.target.value });
+                            setCredError('');
+                          }}
+                          placeholder="Enter password"
+                          className="w-full pl-8 pr-10 py-2.5 text-sm bg-white/10 focus:bg-white/15 text-white placeholder:text-white/35 rounded-xl border border-white/20 focus:border-bk-gold outline-none font-bold transition"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCredPassword((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-bk-gold transition cursor-pointer"
+                        >
+                          {showCredPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <PasswordStrengthMeter password={credForm.password} />
+                  </div>
+                )}
+
+                {credError && (
+                  <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                    <AlertTriangle size={15} className="shrink-0 text-bk-red" />
+                    <span>{credError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setCredentialsTarget(null)}
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-100 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-sheen px-5 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-bk-red to-bk-red-dark text-white shadow-md transition active:scale-95 cursor-pointer"
+                  >
+                    Update Login Credentials
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* ── Roles & Shift Schedules Studio Modal ── */}
+      {studioOpen && (
+        <RolesShiftsStudioModal
+          key={studioLaunchKey}
+          isOpen={studioOpen}
+          initialTab={studioTab}
+          onClose={() => setStudioOpen(false)}
+          staffRoles={staffRoles}
+          staffShifts={staffShifts}
+          staffList={staffList}
+          onSaveRole={saveStaffRole}
+          onDeleteRole={deleteStaffRole}
+          onSaveShift={saveStaffShift}
+          onDeleteShift={deleteStaffShift}
+          onCreatedRole={(name) => {
+            if (isModalOpen) setForm((prev) => ({ ...prev, role: name }));
+          }}
+          onCreatedShift={(name) => {
+            if (isModalOpen) setForm((prev) => ({ ...prev, shift: name }));
+          }}
+        />
+      )}
+
+      {/* ── Delete Confirmation Modal ── */}
       {deleteConfirmStaff &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -761,8 +1498,8 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                 <h3 className="text-base font-extrabold text-bk-charcoal">Remove Staff Member?</h3>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
                   Are you sure you want to delete{' '}
-                  <span className="font-bold text-bk-charcoal">{deleteConfirmStaff.name}</span>? This
-                  action cannot be undone.
+                  <span className="font-bold text-bk-charcoal">{deleteConfirmStaff.name}</span>?
+                  This will also remove their POS login access.
                 </p>
               </div>
 
@@ -770,14 +1507,14 @@ export default function StaffManagementPage({ onToggleSidebar }) {
                 <button
                   type="button"
                   onClick={() => setDeleteConfirmStaff(null)}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 transition"
+                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmDelete}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-bk-red hover:bg-bk-red-dark text-white shadow-md transition active:scale-95"
+                  className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-bk-red hover:bg-bk-red-dark text-white shadow-md transition active:scale-95 cursor-pointer"
                 >
                   Yes, Delete
                 </button>
