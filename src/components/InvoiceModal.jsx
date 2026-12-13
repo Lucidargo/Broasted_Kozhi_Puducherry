@@ -8,6 +8,7 @@ import {
   getOrderDiscountInfo,
 } from '../utils/paymentUtils';
 import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../utils/invoiceUtils';
+import { buildThermalReceiptHtml, getThermalLogoDataUrl } from '../utils/thermalReceipt';
 
 const CLOSE_AFTER = 20; // seconds
 
@@ -68,8 +69,11 @@ export default function InvoiceModal({ order, onClose }) {
     // Direct Silent Thermal Printing (No Windows Dialog)
     if (window.electronAPI?.printSilent) {
       try {
+        const logoDataUrl = await getThermalLogoDataUrl(logo2);
+        const html = buildThermalReceiptHtml({ order, storeSettings, logoDataUrl });
         const result = await window.electronAPI.printSilent({
           deviceName: storeSettings?.selectedPrinter || undefined,
+          html,
         });
 
         setIsPrinting(false);

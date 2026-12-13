@@ -568,7 +568,7 @@ export function BillingProvider({ children }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.3',
+      version: '1.0.4',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,

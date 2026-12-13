@@ -71,42 +71,138 @@ ipcMain.handle('get-printers', async () => {
   }
 });
 
+function runWebContentsPrint(webContents, printOptions) {
+  return new Promise((resolve) => {
+    webContents.print(printOptions, (success, failureReason) => {
+      if (!success) {
+        resolve({ success: false, failureReason: failureReason || 'Print failed' });
+      } else {
+        resolve({ success: true });
+      }
+    });
+  });
+}
+
 ipcMain.handle('print-silent', async (event, options = {}) => {
   if (!mainWindow) return { success: false, error: 'No active window' };
+
+  let printWin = null;
+  let tempHtmlPath = null;
 
   try {
     const printers = await mainWindow.webContents.getPrintersAsync();
     let targetDevice = options.deviceName;
     if (!targetDevice) {
       // Auto-detect POS thermal receipt printer or default printer
-      const posPrinter = printers.find((p) => /pos|80|thermal|receipt|billquick|bill/i.test(p.name));
+      const posPrinter = printers.find((p) =>
+        /pos|80|thermal|receipt|billquick|bill|helett|xprinter|epson|tvs|citizen|bixolon/i.test(p.name)
+      );
       const defaultPrinter = printers.find((p) => p.isDefault);
       targetDevice = posPrinter?.name || defaultPrinter?.name || '';
     }
 
-    return new Promise((resolve) => {
-      mainWindow.webContents.print(
-        {
-          silent: true,
-          printBackground: true,
-          deviceName: targetDevice || undefined,
-          margins: { marginType: 'none' },
-          color: false,
+    // Preferred path: render self-contained thermal receipt HTML in an isolated hidden window
+    if (options.html && typeof options.html === 'string') {
+      const tempName = `bk-receipt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.html`;
+      tempHtmlPath = path.join(app.getPath('temp'), tempName);
+      fs.writeFileSync(tempHtmlPath, options.html, 'utf8');
+
+      printWin = new BrowserWindow({
+        show: false,
+        width: 320,
+        height: 900,
+        backgroundColor: '#ffffff',
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
         },
-        (success, failureReason) => {
-          if (!success) {
-            console.warn('Silent print failed:', failureReason);
-            resolve({ success: false, failureReason });
-          } else {
-            console.log('Silent print completed successfully to:', targetDevice || 'Default');
-            resolve({ success: true, printer: targetDevice });
-          }
-        }
-      );
+      });
+
+      await printWin.loadFile(tempHtmlPath);
+
+      const heightPx = await printWin.webContents.executeJavaScript(`
+        (async () => {
+          const imgs = Array.from(document.images || []);
+          await Promise.all(imgs.map((img) => {
+            if (img.complete) return Promise.resolve();
+            return new Promise((res) => {
+              img.addEventListener('load', res, { once: true });
+              img.addEventListener('error', res, { once: true });
+              setTimeout(res, 1500);
+            });
+          }));
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const root = document.getElementById('receipt-root') || document.body;
+          return Math.ceil(root.getBoundingClientRect().height || root.scrollHeight || 400);
+        })()
+      `);
+
+      const heightMicrons = Math.max(40000, Math.ceil((Number(heightPx) || 300) * 264.5833) + 2000);
+      const isVirtualPrinter = /pdf|xps|onenote|fax/i.test(targetDevice || '');
+
+      const baseOpts = {
+        silent: true,
+        printBackground: false,
+        deviceName: targetDevice || undefined,
+        margins: { marginType: 'none' },
+        color: false,
+        scaleFactor: 100,
+      };
+
+      // Always send exact measured receipt height first so POS-80 cuts tight after the footer without blank feed
+      let res = await runWebContentsPrint(printWin.webContents, {
+        ...baseOpts,
+        pageSize: { width: isVirtualPrinter ? 76000 : 72000, height: heightMicrons },
+      });
+
+      if (!res.success) {
+        res = await runWebContentsPrint(printWin.webContents, {
+          ...baseOpts,
+          usePrinterDefaultPageSize: true,
+        });
+      }
+
+      if (!res.success) {
+        console.warn('Silent print failed:', res.failureReason);
+        return { success: false, failureReason: res.failureReason };
+      }
+
+      console.log('Silent print completed successfully to:', targetDevice || 'Default');
+      return { success: true, printer: targetDevice };
+    }
+
+    // Legacy fallback if called without standalone receipt HTML
+    const legacyRes = await runWebContentsPrint(mainWindow.webContents, {
+      silent: true,
+      printBackground: true,
+      deviceName: targetDevice || undefined,
+      margins: { marginType: 'none' },
+      color: false,
+      usePrinterDefaultPageSize: true,
     });
+
+    if (!legacyRes.success) {
+      console.warn('Silent print failed:', legacyRes.failureReason);
+      return { success: false, failureReason: legacyRes.failureReason };
+    }
+
+    console.log('Silent print completed successfully to:', targetDevice || 'Default');
+    return { success: true, printer: targetDevice };
   } catch (err) {
     console.error('Silent print exception:', err);
-    return { success: false, error: err.message };
+    return { success: false, error: err.message, failureReason: err.message };
+  } finally {
+    if (printWin && !printWin.isDestroyed()) {
+      printWin.close();
+    }
+    if (tempHtmlPath) {
+      try {
+        fs.unlinkSync(tempHtmlPath);
+      } catch {
+        // ignore temp cleanup failure
+      }
+    }
   }
 });
 

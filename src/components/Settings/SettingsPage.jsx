@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useBilling } from '../../context/useBilling';
 import { WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../../utils/invoiceUtils';
+import { buildThermalReceiptHtml, getThermalLogoDataUrl } from '../../utils/thermalReceipt';
 import {
   SlidersHorizontal,
   Save,
@@ -40,7 +41,7 @@ export default function SettingsPage({ onToggleSidebar }) {
   const [activeSection, setActiveSection] = useState('all'); // 'all' | 'store' | 'printer' | 'system'
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
-  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.3');
+  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.4');
   const [printers, setPrinters] = useState([]);
   const [testPrintStatus, setTestPrintStatus] = useState('');
 
@@ -86,8 +87,15 @@ export default function SettingsPage({ onToggleSidebar }) {
     if (window.electronAPI?.printSilent) {
       setTestPrintStatus('Sending direct print to printer...');
       try {
+        const logoDataUrl = await getThermalLogoDataUrl(logo2);
+        const html = buildThermalReceiptHtml({
+          storeSettings: { ...storeSettings, ...form },
+          logoDataUrl,
+          isTestPrint: true,
+        });
         const res = await window.electronAPI.printSilent({
           deviceName: form.selectedPrinter || undefined,
+          html,
         });
         if (res?.success) {
           setTestPrintStatus('Direct print successful! Bill sent to ' + (res.printer || 'Printer'));

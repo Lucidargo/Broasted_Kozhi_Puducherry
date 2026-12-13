@@ -625,18 +625,19 @@
   @media print {
 
     @page {
-      size: 80mm auto;
       margin: 0mm !important;
     }
 
-    /* Force pure white background and exact 80mm roll width with 0 offset */
+    /* Force pure white background and exact 70mm safe thermal width with 0 offset */
     html,
     html[data-css-zoom="true"],
     body {
       zoom: 1 !important;
-      width: 80mm !important;
-      min-width: 80mm !important;
-      max-width: 80mm !important;
+      width: 70mm !important;
+      min-width: 70mm !important;
+      max-width: 70mm !important;
+      height: auto !important;
+      min-height: 0 !important;
       margin: 0 !important;
       padding: 0 !important;
       background: #ffffff !important;
@@ -662,8 +663,8 @@
     #root>div {
       display: block !important;
       position: static !important;
-      width: 80mm !important;
-      max-width: 80mm !important;
+      width: 70mm !important;
+      max-width: 70mm !important;
       margin: 0 !important;
       padding: 0 !important;
       overflow: visible !important;
@@ -681,8 +682,8 @@
       right: auto !important;
       top: auto !important;
       bottom: auto !important;
-      width: 80mm !important;
-      max-width: 80mm !important;
+      width: 70mm !important;
+      max-width: 70mm !important;
       margin: 0 !important;
       padding: 0 !important;
       border: none !important;
@@ -698,8 +699,8 @@
     #invoice-modal-body {
       display: block !important;
       overflow: visible !important;
-      width: 80mm !important;
-      max-width: 80mm !important;
+      width: 70mm !important;
+      max-width: 70mm !important;
       margin: 0 !important;
       padding: 0 !important;
       height: auto !important;
@@ -713,10 +714,10 @@
       transform: none !important;
       left: auto !important;
       right: auto !important;
-      width: 73mm !important;
-      max-width: 73mm !important;
-      margin: 0 0 0 1mm !important;
-      padding: 0mm 1.5mm 2.5mm 1.5mm !important;
+      width: 70mm !important;
+      max-width: 70mm !important;
+      margin: 0 !important;
+      padding: 1.5mm 2mm 3mm 1.5mm !important;
       background: #ffffff !important;
       box-sizing: border-box !important;
       text-align: left !important;
