@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Banknote, Smartphone, CreditCard, Layers } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import {
   SPLIT_PAYMENT_MODE,
   getOrderPaymentAmounts,

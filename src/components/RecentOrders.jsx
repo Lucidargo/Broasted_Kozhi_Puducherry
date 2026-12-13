@@ -23,7 +23,7 @@ import {
   Wallet,
   ReceiptText,
 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import { exportOrdersToExcel } from '../utils/excelExport';
 import { generateInvoicePdf } from '../utils/pdfExport';
 import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
@@ -32,6 +32,7 @@ import {
   SPLIT_PAYMENT_MODE,
   isSplitPaymentOrder,
   getOrderPaymentAmounts,
+  getOrderDiscountInfo,
   formatShortAmount,
 } from '../utils/paymentUtils';
 
@@ -644,7 +645,16 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }) {
                         </td>
 
                         <td className="px-4 py-3 text-right font-black text-bk-charcoal whitespace-nowrap tabular-nums border-b border-gray-100">
-                          ₹{Number(o.total || 0).toFixed(2)}
+                          <div>₹{Number(o.total || 0).toFixed(2)}</div>
+                          {(() => {
+                            const { amount } = getOrderDiscountInfo(o);
+                            if (amount <= 0) return null;
+                            return (
+                              <div className="text-[10px] font-extrabold text-emerald-700">
+                                Disc -₹{formatShortAmount(amount)}
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         <td

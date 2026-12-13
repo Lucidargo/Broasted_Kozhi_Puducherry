@@ -24,7 +24,7 @@ import {
   Repeat,
   Tag,
 } from 'lucide-react';
-import { useBilling } from '../../context/BillingContext';
+import { useBilling } from '../../context/useBilling';
 import { exportOrdersToExcel } from '../../utils/excelExport';
 import {
   SPLIT_PAYMENT_MODE,

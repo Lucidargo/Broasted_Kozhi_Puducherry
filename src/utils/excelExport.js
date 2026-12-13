@@ -1,10 +1,11 @@
 import * as XLSX from 'xlsx';
-import { getOrderPaymentAmounts } from './paymentUtils';
+import { getOrderPaymentAmounts, getOrderDiscountInfo } from './paymentUtils';
 
 export function exportOrdersToExcel(orders, filename = 'BK_Orders.xlsx') {
   const rows = [];
   orders.forEach((order) => {
     const { cash, upi, card } = getOrderPaymentAmounts(order);
+    const { amount: discountAmt } = getOrderDiscountInfo(order);
     order.items.forEach((item, idx) => {
       rows.push({
         'Invoice No': idx === 0 ? order.invoiceNo : '',
@@ -20,6 +21,8 @@ export function exportOrdersToExcel(orders, filename = 'BK_Orders.xlsx') {
         Qty: item.qty,
         'Unit Price': item.unitPrice,
         Amount: item.unitPrice * item.qty,
+        Subtotal: idx === 0 ? Number(order.subtotal ?? order.total ?? 0) : '',
+        Discount: idx === 0 ? discountAmt : '',
         'Order Total': idx === 0 ? order.total : '',
       });
     });
@@ -29,7 +32,8 @@ export function exportOrdersToExcel(orders, filename = 'BK_Orders.xlsx') {
   worksheet['!cols'] = [
     { wch: 15 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
     { wch: 11 }, { wch: 11 }, { wch: 11 },
-    { wch: 30 }, { wch: 12 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
+    { wch: 30 }, { wch: 12 }, { wch: 6 }, { wch: 10 }, { wch: 10 },
+    { wch: 11 }, { wch: 10 }, { wch: 12 },
   ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Orders');

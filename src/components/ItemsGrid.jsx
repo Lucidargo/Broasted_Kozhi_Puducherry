@@ -13,7 +13,7 @@ import {
   Calendar,
   Clock,
 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import { getVariantIconComponent } from '../utils/variantConfig';
 import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 import VoiceAssistant from './VoiceBilling/VoiceAssistant';

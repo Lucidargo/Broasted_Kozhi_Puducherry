@@ -17,7 +17,7 @@ import {
   Trash2,
   Minimize2,
 } from 'lucide-react';
-import { useBilling } from '../../context/BillingContext';
+import { useBilling } from '../../context/useBilling';
 import { formatDisplayInvoiceNo, parseInvoiceNo, formatInvoiceNo } from '../../utils/invoiceUtils';
 import logo2 from '../../assets/Logo/Logo_2.png';
 
@@ -381,7 +381,7 @@ export default function VoiceAssistant({ onViewOrder }) {
     return () => {
       try {
         recognition.stop();
-      } catch {}
+      } catch { }
     };
   }, [processCommand]);
 
@@ -390,7 +390,7 @@ export default function VoiceAssistant({ onViewOrder }) {
       recognitionRef.current.shouldBeListening = false;
       try {
         recognitionRef.current.stop();
-      } catch {}
+      } catch { }
     }
     setIsListening(false);
     setShowDrawer(false);
@@ -435,11 +435,10 @@ export default function VoiceAssistant({ onViewOrder }) {
         type="button"
         onClick={toggleListening}
         title={isListening ? 'Click to Turn Off AI Voice' : 'Click to Enable AI Voice Billing'}
-        className={`group flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all duration-300 active:scale-95 border shrink-0 ${
-          isListening
-            ? 'btn-sheen bg-gradient-to-r from-[#E4212B] via-[#d71923] to-[#B8151E] text-white border-bk-gold/70 shadow-[0_6px_18px_rgba(228,33,43,0.34)]'
-            : 'bg-[#fffaf2] hover:bg-white text-bk-charcoal border-bk-gold/45 hover:border-bk-red/50 shadow-2xs hover:shadow-sm'
-        }`}
+        className={`group flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all duration-300 active:scale-95 border shrink-0 ${isListening
+          ? 'btn-sheen bg-gradient-to-r from-[#E4212B] via-[#d71923] to-[#B8151E] text-white border-bk-gold/70 shadow-[0_6px_18px_rgba(228,33,43,0.34)]'
+          : 'bg-[#fffaf2] hover:bg-white text-bk-charcoal border-bk-gold/45 hover:border-bk-red/50 shadow-2xs hover:shadow-sm'
+          }`}
       >
         <div className="relative flex items-center justify-center">
           {isListening ? (
@@ -529,9 +528,8 @@ export default function VoiceAssistant({ onViewOrder }) {
                   {WAVE_BARS_LEFT.map((bar, i) => (
                     <span
                       key={`l-${i}`}
-                      className={`w-1.5 rounded-full ${bar.tone} ${
-                        isListening ? 'animate-voice-wave' : 'opacity-40'
-                      }`}
+                      className={`w-1.5 rounded-full ${bar.tone} ${isListening ? 'animate-voice-wave' : 'opacity-40'
+                        }`}
                       style={{ height: bar.height, animationDelay: bar.delay }}
                     />
                   ))}
@@ -556,9 +554,8 @@ export default function VoiceAssistant({ onViewOrder }) {
                   {WAVE_BARS_RIGHT.map((bar, i) => (
                     <span
                       key={`r-${i}`}
-                      className={`w-1.5 rounded-full ${bar.tone} ${
-                        isListening ? 'animate-voice-wave' : 'opacity-40'
-                      }`}
+                      className={`w-1.5 rounded-full ${bar.tone} ${isListening ? 'animate-voice-wave' : 'opacity-40'
+                        }`}
                       style={{ height: bar.height, animationDelay: bar.delay }}
                     />
                   ))}
@@ -580,13 +577,12 @@ export default function VoiceAssistant({ onViewOrder }) {
               {/* Action Feedback Pill */}
               {lastAction && (
                 <div
-                  className={`p-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 border shadow-2xs transition-all duration-300 animate-fadeSlideUp not-italic ${
-                    lastAction.type === 'success'
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : lastAction.type === 'error'
+                  className={`p-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 border shadow-2xs transition-all duration-300 animate-fadeSlideUp not-italic ${lastAction.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : lastAction.type === 'error'
                       ? 'bg-red-50 text-bk-red border-red-200'
                       : 'bg-amber-50 text-amber-800 border-amber-300'
-                  }`}
+                    }`}
                 >
                   {lastAction.type === 'success' && (
                     <Check size={15} className="text-emerald-600 shrink-0" />

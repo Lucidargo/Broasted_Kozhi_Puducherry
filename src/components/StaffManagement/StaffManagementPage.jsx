@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useBilling } from '../../context/BillingContext';
+import { useBilling } from '../../context/useBilling';
 import {
   Users,
   UserPlus,

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Menu, Calendar, X, FileSpreadsheet, Clock } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import { exportOrdersToExcel } from '../utils/excelExport';
 import StatsCards from './StatsCards';
 import RevenueChart from './RevenueChart';

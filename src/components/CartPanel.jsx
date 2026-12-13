@@ -2,9 +2,9 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Trash2, Minus, Plus, ReceiptText, X,
   ShoppingCart, ArrowRight, Pencil, Phone, User, Check, AlertCircle, ChevronDown, ChevronUp,
-  Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2
+  Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent
 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import {
   PAYMENT_MODES,
   SPLIT_PAYMENT_MODE,
@@ -23,6 +23,7 @@ export default function CartPanel({ onGenerateInvoice }) {
     updateCartItemVariant,
     removeFromCart,
     clearCart,
+    cartSubtotal,
     cartTotal,
     cartCount,
     isCartOpen,
@@ -35,6 +36,9 @@ export default function CartPanel({ onGenerateInvoice }) {
     setPaymentMode,
     splitDraft,
     setSplitDraft,
+    discountDraft,
+    setDiscountDraft,
+    discountSummary,
     resetPaymentDraft,
     editingOrder,
     cancelEditOrder,
@@ -336,12 +340,60 @@ export default function CartPanel({ onGenerateInvoice }) {
     cashInputRef.current?.focus();
   };
 
+  const discountMode = discountDraft?.type === 'percent' ? 'percent' : 'amount';
+  const discountRaw = discountDraft?.value ?? '';
+  const hasDiscount = discountSummary.amount > 0;
+
+  const handleSwitchDiscountMode = (nextMode) => {
+    if (nextMode === discountMode) return;
+    setDiscountDraft({ type: nextMode, value: '' });
+  };
+
+  const handleDiscountValueChange = (rawValue) => {
+    if (rawValue === '') {
+      setDiscountDraft({ type: discountMode, value: '' });
+      return;
+    }
+    if (!/^\d*\.?\d{0,2}$/.test(rawValue)) return;
+
+    const normalized =
+      rawValue === '.'
+        ? '0.'
+        : /^0\d/.test(rawValue)
+        ? rawValue.replace(/^0+/, '') || '0'
+        : rawValue;
+    const numericVal = normalized === '0.' ? 0 : parseFloat(normalized);
+    if (!Number.isFinite(numericVal)) return;
+
+    const maxAllowed = discountMode === 'percent' ? 100 : roundCurrency(cartSubtotal);
+    if (numericVal > maxAllowed) {
+      setDiscountDraft({ type: discountMode, value: formatShortAmount(maxAllowed) });
+      return;
+    }
+    setDiscountDraft({ type: discountMode, value: normalized });
+  };
+
+  const handleQuickDiscountSelect = (presetVal) => {
+    const strVal = String(presetVal);
+    if (discountRaw === strVal) {
+      setDiscountDraft({ type: discountMode, value: '' });
+      return;
+    }
+    setDiscountDraft({ type: discountMode, value: strVal });
+  };
+
   const handleProceed = () => {
     if (cart.length === 0 || isNameMismatch || !isSplitValid) return;
     const paymentSplit = isSplitMode
       ? { cash: roundCurrency(parsedCash), upi: roundCurrency(parsedUpi) }
       : null;
-    onGenerateInvoice({ paymentMode, paymentSplit, customerName, customerPhone });
+    onGenerateInvoice({
+      paymentMode,
+      paymentSplit,
+      customerName,
+      customerPhone,
+      discount: discountDraft,
+    });
     setCustomerName('');
     setCustomerPhone('');
     resetPaymentDraft();
@@ -1021,16 +1073,123 @@ export default function CartPanel({ onGenerateInvoice }) {
                   )}
                 </div>
 
+                {/* Discount Control Box (₹ Flat / % Off + Quick Presets) */}
+                <div className="rounded-2xl bg-[#fffaf2] border border-bk-gold/35 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Tag size={12} className="text-bk-red shrink-0" />
+                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-bk-charcoal/75">
+                        Discount
+                      </span>
+                      {hasDiscount && (
+                        <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 rounded-full whitespace-nowrap">
+                          -₹{formatShortAmount(discountSummary.amount)} off
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <div className="inline-flex rounded-lg bg-white border border-bk-gold/40 p-0.5">
+                        {[
+                          { id: 'amount', label: '₹ Flat' },
+                          { id: 'percent', label: '% Off' },
+                        ].map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => handleSwitchDiscountMode(m.id)}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
+                              discountMode === m.id
+                                ? 'bg-bk-charcoal text-bk-gold shadow-2xs'
+                                : 'text-bk-charcoal/65 hover:text-bk-charcoal'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                      {discountRaw !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => setDiscountDraft({ type: discountMode, value: '' })}
+                          title="Clear discount"
+                          className="p-1 rounded-md bg-white hover:bg-red-50 text-gray-400 hover:text-bk-red border border-gray-200 transition cursor-pointer"
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative w-24 shrink-0">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-bk-charcoal/60 pointer-events-none">
+                        {discountMode === 'percent' ? <Percent size={11} /> : '₹'}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={discountRaw}
+                        onChange={(e) => handleDiscountValueChange(e.target.value)}
+                        placeholder="0"
+                        aria-label="Order discount value"
+                        className={`w-full pl-6 pr-2 py-1.5 text-xs font-extrabold rounded-xl border bg-white outline-none transition ${
+                          hasDiscount
+                            ? 'border-emerald-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-emerald-800'
+                            : 'border-bk-gold/45 focus:border-bk-red focus:ring-2 focus:ring-bk-red/10 text-bk-charcoal'
+                        }`}
+                      />
+                    </div>
+
+                    <div className="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      {(discountMode === 'percent' ? [5, 10, 15, 20] : [10, 20, 50, 100]).map(
+                        (preset) => {
+                          const isDisabled = discountMode === 'amount' && preset > cartSubtotal;
+                          const isSelected = discountRaw === String(preset) && hasDiscount;
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              disabled={isDisabled}
+                              onClick={() => handleQuickDiscountSelect(preset)}
+                              className={`flex-1 min-w-[38px] py-1.5 px-1 rounded-xl text-[10.5px] font-extrabold border transition whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                                isSelected
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                  : 'bg-white hover:bg-amber-50 text-bk-charcoal/80 border-bk-gold/40'
+                              }`}
+                            >
+                              {discountMode === 'percent' ? `${preset}%` : `₹${preset}`}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Receipt Total Card */}
                 <div className="rounded-2xl bg-gradient-to-r from-[#fff8ec] via-[#fffcf5] to-[#fff4df] border border-bk-gold/45 px-3.5 py-2.5 space-y-1">
                   <div className="flex items-center justify-between text-[11px] text-bk-charcoal/65 font-semibold">
                     <span>Subtotal ({cartCount} {cartCount === 1 ? 'item' : 'items'})</span>
-                    <span className="tabular-nums font-bold text-bk-charcoal">₹{cartTotal}</span>
+                    <span className="tabular-nums font-bold text-bk-charcoal">
+                      ₹{formatShortAmount(cartSubtotal)}
+                    </span>
                   </div>
+                  {hasDiscount && (
+                    <div className="flex items-center justify-between text-[11px] text-emerald-700 font-extrabold animate-fadeSlideUp">
+                      <span>
+                        Discount
+                        {discountMode === 'percent' && discountSummary.rate > 0
+                          ? ` (${formatShortAmount(discountSummary.rate)}%)`
+                          : ''}
+                      </span>
+                      <span className="tabular-nums">-₹{formatShortAmount(discountSummary.amount)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between pt-1 border-t border-dashed border-bk-gold/50">
                     <span className="text-sm font-black text-bk-charcoal tracking-tight">Total Amount</span>
                     <span className="text-xl font-black text-bk-red tabular-nums tracking-tight">
-                      ₹{cartTotal}
+                      ₹{formatShortAmount(cartTotal)}
                     </span>
                   </div>
                 </div>
@@ -1052,6 +1211,11 @@ export default function CartPanel({ onGenerateInvoice }) {
                       ? `Cash ₹${formatShortAmount(parsedCash)} + UPI ₹${formatShortAmount(parsedUpi)}`
                       : paymentMode}
                   </span>
+                  {hasDiscount && (
+                    <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded-full shrink-0">
+                      -₹{formatShortAmount(discountSummary.amount)}
+                    </span>
+                  )}
                   {(isNameMismatch || !isSplitValid) && (
                     <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded-full shrink-0">
                       Action needed
@@ -1059,7 +1223,7 @@ export default function CartPanel({ onGenerateInvoice }) {
                   )}
                 </div>
                 <span className="text-xs font-black text-bk-red tabular-nums shrink-0">
-                  Total ₹{cartTotal}
+                  Total ₹{formatShortAmount(cartTotal)}
                 </span>
               </button>
             )}

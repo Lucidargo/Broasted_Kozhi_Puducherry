@@ -9,7 +9,7 @@ import {
   Banknote,
   Smartphone,
 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import { getOrderPaymentAmounts, formatShortAmount } from '../utils/paymentUtils';
 import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
 

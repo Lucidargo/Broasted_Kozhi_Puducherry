@@ -1,7 +1,11 @@
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import logo2 from '../assets/Logo/Logo_2.png';
-import { isSplitPaymentOrder, getOrderPaymentAmounts } from './paymentUtils';
+import {
+  isSplitPaymentOrder,
+  getOrderPaymentAmounts,
+  getOrderDiscountInfo,
+} from './paymentUtils';
 import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from './invoiceUtils';
 
 /**
@@ -29,6 +33,8 @@ export async function generateInvoicePdf(order, storeSettings = {}) {
   const splitAmounts = isSplit ? getOrderPaymentAmounts(order) : null;
   const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   const billTitleUpper = billTitle.toUpperCase();
+
+  const discountInfo = getOrderDiscountInfo(order);
 
   // Build items rows (# | Item + variant/unit subline | Qty | Amount)
   const itemRows = order.items.map((it, idx) => `
@@ -120,8 +126,14 @@ export async function generateInvoicePdf(order, storeSettings = {}) {
       <!-- Summary + Subtotal -->
       <div style="border-top: 1px dashed #000000; padding-top: 10px; margin-top: 4px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
         <span style="font-weight: 700; color: #000000;">${order.items.length} ${order.items.length === 1 ? 'item' : 'items'} · ${totalQty} qty</span>
-        <span style="font-weight: 800; color: #000000;">Subtotal ${curr}${order.subtotal.toFixed(2)}</span>
+        <span style="font-weight: 800; color: #000000;">Subtotal ${curr}${Number(order.subtotal || 0).toFixed(2)}</span>
       </div>
+
+      ${discountInfo.amount > 0 ? `
+      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; color: #000000; margin-top: 4px;">
+        <span style="font-weight: 700; color: #000000;">${discountInfo.label}</span>
+        <span>-${curr}${discountInfo.amount.toFixed(2)}</span>
+      </div>` : ''}
 
       <!-- Payment Mode -->
       <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: #000000; margin-top: 6px;">

@@ -11,7 +11,9 @@ import SettingsPage from './components/Settings/SettingsPage';
 import LoginPage from './components/LoginPage';
 import DashboardPage from './Dashboard/DashboardPage';
 import { ZoomToastHud } from './components/ZoomControl';
-import { BillingProvider, useBilling } from './context/BillingContext';
+import AppErrorBoundary from './components/AppErrorBoundary';
+import { BillingProvider } from './context/BillingContext';
+import { useBilling } from './context/useBilling';
 import { CATEGORIES } from './data/menuData';
 
 function AppShell({ onLogout }) {
@@ -150,9 +152,11 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BillingProvider>
-      <AppContent />
-      <ZoomToastHud />
-    </BillingProvider>
+    <AppErrorBoundary>
+      <BillingProvider>
+        <AppContent />
+        <ZoomToastHud />
+      </BillingProvider>
+    </AppErrorBoundary>
   );
 }

@@ -7,7 +7,7 @@ import {
   ShoppingBag,
   Sparkles,
 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import { getOrderPaymentAmounts, formatShortAmount } from '../utils/paymentUtils';
 
 function formatHourRange(hourStart) {

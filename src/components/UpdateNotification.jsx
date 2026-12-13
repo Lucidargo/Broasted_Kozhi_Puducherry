@@ -17,7 +17,7 @@ export default function UpdateNotification() {
   const dropdownRef = useRef(null);
   const popoverRef = useRef(null);
   const [popoverPos, setPopoverPos] = useState({ top: 64, right: 16 });
-  const [installedVersion, setInstalledVersion] = useState('1.0.2');
+  const [installedVersion, setInstalledVersion] = useState('1.0.3');
 
   const updatePopoverPosition = useCallback(() => {
     if (!dropdownRef.current) return;
@@ -36,8 +36,7 @@ export default function UpdateNotification() {
     }
   }, []);
 
-  // Check for updates on mount
-  const checkUpdates = async () => {
+  const checkUpdates = useCallback(async () => {
     setChecking(true);
     setErrorMessage('');
     if (window.electronAPI?.checkForUpdates) {
@@ -59,11 +58,14 @@ export default function UpdateNotification() {
         setChecking(false);
       }, 800);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    checkUpdates();
-  }, []);
+    const t = setTimeout(() => {
+      checkUpdates();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [checkUpdates]);
 
   // Listen to IPC events from main process
   useEffect(() => {
@@ -75,7 +77,7 @@ export default function UpdateNotification() {
       setDownloadProgress(p);
     });
 
-    const cleanupDownloaded = window.electronAPI.onUpdateDownloaded?.((info) => {
+    const cleanupDownloaded = window.electronAPI.onUpdateDownloaded?.((_info) => {
       setIsDownloading(false);
       setDownloadProgress(100);
       setIsReadyToRestart(true);

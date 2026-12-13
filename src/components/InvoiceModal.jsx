@@ -1,8 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Printer, CheckCircle2 } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 import logo2 from '../assets/Logo/Logo_2.png';
-import { isSplitPaymentOrder, getOrderPaymentAmounts } from '../utils/paymentUtils';
+import {
+  isSplitPaymentOrder,
+  getOrderPaymentAmounts,
+  getOrderDiscountInfo,
+} from '../utils/paymentUtils';
 import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../utils/invoiceUtils';
 
 const CLOSE_AFTER = 20; // seconds
@@ -18,11 +22,11 @@ export default function InvoiceModal({ order, onClose }) {
   const countRef = useRef(CLOSE_AFTER);
   const timerRef = useRef(null);
 
-  const triggerClose = () => {
+  const triggerClose = useCallback(() => {
     clearInterval(timerRef.current);
     setIsClosing(true);
     setTimeout(() => onClose(), 700);
-  };
+  }, [onClose]);
 
   // ── Start countdown immediately when modal opens ──
   useEffect(() => {
@@ -37,7 +41,7 @@ export default function InvoiceModal({ order, onClose }) {
       }
     }, 1000);
     return () => clearInterval(timerRef.current);
-  }, [order]);
+  }, [order, triggerClose]);
 
   if (!order) return null;
 
@@ -277,14 +281,26 @@ export default function InvoiceModal({ order, onClose }) {
               </tbody>
             </table>
 
-            {/* Items Summary + Subtotal */}
-            <div className="border-t border-dashed border-black pt-2.5 mt-1 flex justify-between items-center text-xs text-black">
-              <span className="font-bold text-black">
-                {order.items.length} {order.items.length === 1 ? 'item' : 'items'} · {totalQty} qty
-              </span>
-              <span className="font-extrabold text-black tabular-nums">
-                Subtotal {curr}{order.subtotal.toFixed(2)}
-              </span>
+            {/* Items Summary + Subtotal + Discount */}
+            <div className="border-t border-dashed border-black pt-2.5 mt-1 space-y-1 text-xs text-black">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-black">
+                  {order.items.length} {order.items.length === 1 ? 'item' : 'items'} · {totalQty} qty
+                </span>
+                <span className="font-extrabold text-black tabular-nums">
+                  Subtotal {curr}{Number(order.subtotal || 0).toFixed(2)}
+                </span>
+              </div>
+              {(() => {
+                const disc = getOrderDiscountInfo(order);
+                if (disc.amount <= 0) return null;
+                return (
+                  <div className="flex justify-between items-center font-extrabold text-black">
+                    <span className="font-bold">{disc.label}</span>
+                    <span className="tabular-nums">-{curr}{disc.amount.toFixed(2)}</span>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Payment Mode & Split Breakdown */}

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useBilling } from '../../context/BillingContext';
+import { useBilling } from '../../context/useBilling';
 import { WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../../utils/invoiceUtils';
 import {
   SlidersHorizontal,
@@ -40,7 +40,7 @@ export default function SettingsPage({ onToggleSidebar }) {
   const [activeSection, setActiveSection] = useState('all'); // 'all' | 'store' | 'printer' | 'system'
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
-  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.2');
+  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.3');
   const [printers, setPrinters] = useState([]);
   const [testPrintStatus, setTestPrintStatus] = useState('');
 

@@ -25,7 +25,7 @@ import {
   LogOut,
   X
 } from 'lucide-react';
-import { useBilling } from '../../context/BillingContext';
+import { useBilling } from '../../context/useBilling';
 import logo2 from '../../assets/Logo/Logo_2.png';
 
 const CATEGORY_ICONS = {

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ZoomIn, ZoomOut, RotateCcw, Monitor } from 'lucide-react';
-import { useBilling, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from '../context/BillingContext';
+import { useBilling, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from '../context/useBilling';
 
 const ZOOM_PRESETS = [
   { value: 80, label: 'Compact' },

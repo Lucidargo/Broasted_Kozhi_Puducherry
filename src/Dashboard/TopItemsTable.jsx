@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Trophy, Flame, IndianRupee } from 'lucide-react';
-import { useBilling } from '../context/BillingContext';
+import { useBilling } from '../context/useBilling';
 
 const MEDAL = ['🥇', '🥈', '🥉'];
 
