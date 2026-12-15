@@ -179,6 +179,25 @@ export interface ElectronAPI {
   onUpdateError?: (cb: (message: string) => void) => () => void;
 }
 
+export interface ComboOfferItem {
+  itemId: string;
+  name: string;
+  variant?: string | null;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface ComboOffer {
+  id: string;
+  name: string;
+  description?: string;
+  items: ComboOfferItem[];
+  comboPrice: number;
+  originalPrice: number;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface BillingContextValue {
   cart: CartItem[];
   addToCart: (item: MenuItem, variant: string | null, price: number) => void;
@@ -224,6 +243,12 @@ export interface BillingContextValue {
   savePricingMode: (modePayload: Partial<PricingMode> & { name: string }) => PricingMode | null;
   deletePricingMode: (modeId: string) => void;
   resetPricingModes: () => void;
+  comboOffers: ComboOffer[];
+  addComboOffer: (offer: Omit<ComboOffer, 'id' | 'createdAt'>) => ComboOffer;
+  updateComboOffer: (id: string, patch: Partial<ComboOffer>) => void;
+  deleteComboOffer: (id: string) => void;
+  toggleComboOfferActive: (id: string) => void;
+  addComboToCart: (offer: ComboOffer) => void;
   exportBackup: () => Promise<{ success: boolean; filePath?: string; reason?: string }>;
   importBackup: () => Promise<boolean>;
   staffList: StaffMember[];

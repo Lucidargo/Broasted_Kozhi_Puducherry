@@ -7,7 +7,7 @@ import {
   getOrderPaymentAmounts,
   getOrderDiscountInfo,
 } from '../utils/paymentUtils';
-import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../utils/invoiceUtils';
+import { formatDisplayInvoiceNo, parseInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from '../utils/invoiceUtils';
 import { buildThermalReceiptHtml, getThermalLogoDataUrl } from '../utils/thermalReceipt';
 import type { Order } from '../types/billing';
 
@@ -25,6 +25,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
   const [countdown, setCountdown] = useState(CLOSE_AFTER);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printDone, setPrintDone] = useState(false);
+  const [billView, setBillView] = useState<'customer' | 'mini'>('customer');
 
   const countRef = useRef(CLOSE_AFTER);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -57,7 +58,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
   const dateStr = dateObj.toLocaleDateString('en-GB');
   const timeStr = dateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
   const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
-  const billTitleText = (storeSettings?.billTitle || 'Bill of Supply').toUpperCase();
+  const tokenNo = parseInvoiceNo(order.invoiceNo)?.seq ?? order.invoiceNo;
 
   const addressLines = (storeSettings?.address || '')
     .split('\n')
@@ -142,12 +143,38 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
       >
         <div
           id="invoice-modal-header"
-          className="flex items-center justify-between px-5 py-4 border-b border-bk-gold/30 bg-white shrink-0 print:hidden"
+          className="flex items-center justify-between gap-2 px-4 py-3 border-b border-bk-gold/30 bg-white shrink-0 print:hidden"
         >
-          <h3 className="font-extrabold text-bk-red text-base">Invoice Preview</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-extrabold text-bk-red text-sm sm:text-base truncate">Invoice Preview</h3>
+            <div className="inline-flex rounded-full bg-rose-50 border border-rose-200 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setBillView('customer')}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
+                  billView === 'customer'
+                    ? 'bg-[#DC0914] text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-[#DC0914]'
+                }`}
+              >
+                Customer Bill
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillView('mini')}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
+                  billView === 'mini'
+                    ? 'bg-[#DC0914] text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-[#DC0914]'
+                }`}
+              >
+                Mini Bill
+              </button>
+            </div>
+          </div>
           <button
             onClick={triggerClose}
-            className="p-1.5 rounded-xl text-gray-400 hover:text-bk-charcoal hover:bg-gray-100 transition"
+            className="p-1.5 rounded-xl text-gray-400 hover:text-bk-charcoal hover:bg-gray-100 transition shrink-0"
             title="Close"
           >
             <X size={18} />
@@ -155,7 +182,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
         </div>
 
         <div id="invoice-modal-body" className="flex-1 overflow-y-auto bg-white">
-          <div id="invoice-print-area" className="p-6 text-black">
+          <div id="invoice-print-area" className={`p-6 text-black ${billView === 'customer' ? 'block' : 'hidden print:block'}`}>
             <div className="flex flex-col items-center text-center mb-3">
               <div className="flex justify-center w-full text-center mb-2">
                 <img src={logo2} alt={storeSettings?.storeName || 'Broasted Kozhi'} className="h-12 w-auto object-contain mx-auto" />
@@ -172,9 +199,16 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
 
             <div className="border-t border-dashed border-black my-3" />
 
-            <div className="flex justify-center mb-4">
-              <span className="inline-block border-[1.5px] border-black px-4 py-1 text-xs font-extrabold tracking-[0.14em] uppercase text-black">
-                {billTitleText}
+            <div className="flex justify-end mb-4">
+              <span
+                className="token-badge-print inline-block bg-black text-white px-3 py-1 text-base font-black tracking-wide uppercase"
+                style={{
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                  WebkitTextFillColor: '#ffffff',
+                }}
+              >
+                Token No: {tokenNo}
               </span>
             </div>
 
@@ -330,6 +364,111 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               {storeSettings?.footerNote || 'Thank you for doing business with us.'}
             </p>
           </div>
+
+          <div
+            id="mini-bill-print-area"
+            className={`px-2.5 py-3 print:pt-2 print:pl-2 print:pr-1 print:pb-1 print:w-full text-black print:break-before-page ${
+              billView === 'mini' ? 'block' : 'hidden print:block'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="inline-block border-[1.5px] border-black px-3 py-1 text-[11px] font-extrabold tracking-[0.14em] uppercase text-black">
+                MINI BILL
+              </span>
+              <span
+                className="token-badge-print inline-block bg-black text-white px-4 py-1.5 text-sm font-black tracking-wider uppercase"
+                style={{
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                  WebkitTextFillColor: '#ffffff',
+                }}
+              >
+                Token No: {tokenNo}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 items-end gap-1.5 pb-1.5 border-b-[1.5px] border-black text-black">
+              <div className="text-left min-w-0">
+                <p className="text-[10px] font-bold text-black leading-tight">Invoice no</p>
+                <p className="text-xs font-black text-black leading-tight mt-0.5 whitespace-nowrap">
+                  {formatDisplayInvoiceNo(order.invoiceNo)}
+                </p>
+              </div>
+              <div className="text-center min-w-0">
+                <p className="text-[10px] font-bold text-black leading-tight">Date</p>
+                <p className="text-xs font-black text-black leading-tight mt-0.5 tabular-nums">
+                  {dateStr}
+                </p>
+              </div>
+              <div className="text-right min-w-0">
+                <p className="text-[10px] font-bold text-black leading-tight">Time</p>
+                <p className="text-xs font-black text-black leading-tight mt-0.5 tabular-nums">
+                  {timeStr}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-end gap-2 pt-1.5 pb-1.5 border-b-[1.5px] border-black text-black">
+              <div className="text-left min-w-0">
+                <p className="text-[10px] font-bold text-black leading-tight">Customer</p>
+                <p className="text-xs font-black text-black leading-tight mt-0.5 truncate">
+                  {order.customerName || 'Walk-in Customer'}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                {order.customerPhone ? (
+                  <>
+                    <p className="text-[10px] font-bold text-black leading-tight">Phone</p>
+                    <p className="text-xs font-black text-black leading-tight mt-0.5 tabular-nums">
+                      {order.customerPhone}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[10px] font-bold text-black leading-tight">Payment</p>
+                    <p className="text-xs font-black text-black leading-tight mt-0.5">
+                      {order.paymentMode}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <table className="w-full text-black mt-0.5 border-collapse">
+              <thead>
+                <tr className="border-b-[1.5px] border-black">
+                  <th className="py-1 text-center text-[10px] font-extrabold text-black" style={{ width: '8%' }}>#</th>
+                  <th className="py-1 pl-2 text-left text-[10px] font-extrabold text-black" style={{ width: '58%' }}>Item</th>
+                  <th className="py-1 text-center text-[10px] font-extrabold text-black" style={{ width: '12%' }}>Qty</th>
+                  <th className="py-1 text-right text-[10px] font-extrabold text-black" style={{ width: '22%' }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(order.items || []).map((item, idx) => (
+                  <tr key={item.key || idx}>
+                    <td className="py-1 text-center text-[11px] font-extrabold align-top">{idx + 1}</td>
+                    <td className="py-1 pl-2 text-left align-top">
+                      <p className="text-[11px] font-black text-black leading-tight">
+                        {item.name}
+                        {item.variant ? (
+                          <span className="font-bold text-[10px]"> ({item.variant})</span>
+                        ) : null}
+                      </p>
+                    </td>
+                    <td className="py-1 text-center text-[11px] font-black align-top tabular-nums">{item.qty}</td>
+                    <td className="py-1 text-right text-[11px] font-black align-top tabular-nums">
+                      {(item.unitPrice * item.qty).toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div className="invoice-total-row flex justify-between items-baseline text-base font-black text-black mt-1.5 py-1.5 border-t-[1.5px] border-b-[1.5px] border-black">
+              <span>Total ({totalQty} qty)</span>
+              <span className="tabular-nums">{curr}{order.total.toFixed(2)}</span>
+            </div>
+          </div>
         </div>
 
         <div
@@ -398,7 +537,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
             ) : (
               <>
                 <Printer size={18} className={isPrinting ? 'animate-printerBounce' : ''} />
-                {isPrinting ? 'Printing…' : 'Print'}
+                {isPrinting ? 'Printing…' : 'Print (Bill + Mini)'}
               </>
             )}
           </button>

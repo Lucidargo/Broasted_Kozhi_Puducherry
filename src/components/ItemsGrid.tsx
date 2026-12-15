@@ -12,6 +12,8 @@ import {
   Sparkles,
   Calendar,
   Clock,
+  EyeOff,
+  Eye,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import { getVariantIconComponent } from '../utils/variantConfig';
@@ -205,7 +207,40 @@ export default function ItemsGrid({
     editingOrder,
     cancelEditOrder,
     pricingModes,
+    comboOffers,
+    addComboToCart,
   } = useBilling();
+  const activeCombos = useMemo(
+    () => (comboOffers || []).filter((c) => c.active),
+    [comboOffers]
+  );
+  const [addingComboId, setAddingComboId] = useState<string | null>(null);
+  const handleAddComboWithProgress = (combo: (typeof activeCombos)[number]) => {
+    if (addingComboId === combo.id) return;
+    setAddingComboId(combo.id);
+    setTimeout(() => {
+      addComboToCart(combo);
+      setAddingComboId((curr) => (curr === combo.id ? null : curr));
+    }, 400);
+  };
+  const [showCombos, setShowCombos] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bk_show_combos') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const handleToggleCombos = () => {
+    setShowCombos((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('bk_show_combos', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -505,6 +540,96 @@ export default function ItemsGrid({
           )
         ) : (
           <>
+            {activeCombos.length > 0 && (
+              <div
+                className={`transition-all duration-300 ease-out overflow-hidden ${
+                  showCombos
+                    ? 'max-h-[260px] opacity-100 mb-4'
+                    : 'max-h-0 opacity-0 mb-0 pointer-events-none'
+                }`}
+              >
+                <div className="bg-gradient-to-r from-[#FFF5F7] via-white to-[#FFF8EC] border border-rose-200/80 rounded-[5px] p-3 shadow-xs">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-[#DC0914]" />
+                      <span className="text-xs font-black uppercase tracking-wider text-gray-900">
+                        Today&apos;s Combo Offers
+                      </span>
+                      <span className="text-[10px] font-black bg-[#DC0914] text-white px-2 py-0.5 rounded-[5px]">
+                        {activeCombos.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1">
+                    {activeCombos.map((combo) => {
+                      const saveAmt = Math.max(0, combo.originalPrice - combo.comboPrice);
+                      return (
+                        <div
+                          key={combo.id}
+                          className="min-w-[230px] max-w-[280px] bg-white rounded-[5px] border border-rose-200/80 p-2.5 shadow-2xs flex flex-col justify-between gap-2 shrink-0"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-gray-900 truncate">
+                                {combo.name}
+                              </p>
+                              <p className="text-[10px] text-gray-500 font-medium truncate">
+                                {combo.items.map((i) => `${i.qty}× ${i.name}`).join(' + ')}
+                              </p>
+                            </div>
+                            {saveAmt > 0 && (
+                              <span className="text-[9.5px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-[5px] shrink-0">
+                                Save ₹{saveAmt}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-100/70">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-sm font-black text-[#DC0914] tabular-nums">
+                                ₹{combo.comboPrice}
+                              </span>
+                              {saveAmt > 0 && (
+                                <span className="text-[10px] text-gray-400 line-through tabular-nums">
+                                  ₹{combo.originalPrice}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleAddComboWithProgress(combo)}
+                              disabled={addingComboId === combo.id}
+                              className="relative overflow-hidden px-3 py-1 rounded-[5px] bg-[#9E0610] text-white text-[10.5px] font-extrabold shadow-2xs hover:shadow-md active:scale-95 transition flex items-center gap-1 cursor-pointer min-w-[96px] justify-center"
+                            >
+                              {addingComboId === combo.id && (
+                                <span
+                                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#FF2A3B] to-[#E10914] pointer-events-none"
+                                  style={{
+                                    animation: 'comboProgressFill 0.4s linear forwards',
+                                  }}
+                                />
+                              )}
+                              <span className="relative z-10 flex items-center gap-1">
+                                {addingComboId === combo.id ? (
+                                  <span>Adding combo…</span>
+                                ) : (
+                                  <>
+                                    <Plus size={11} />
+                                    <span>Add Combo</span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <span className="w-1.5 h-6 rounded-full bg-gradient-to-b from-bk-red via-bk-red to-bk-gold shadow-2xs" />
@@ -517,7 +642,24 @@ export default function ItemsGrid({
                 </span>
               </div>
 
-              <GridColsToggle gridCols={gridCols} onChange={handleSetGridCols} />
+              <div className="flex items-center gap-2">
+                {activeCombos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleCombos}
+                    title={showCombos ? 'Hide Combo Offers' : 'Show Combo Offers'}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border transition-all duration-200 active:scale-95 cursor-pointer shadow-2xs ${
+                      showCombos
+                        ? 'bg-rose-50 text-[#DC0914] border-rose-200 hover:bg-[#DC0914] hover:text-white'
+                        : 'bg-white text-gray-700 border-bk-gold/40 hover:border-[#DC0914] hover:text-[#DC0914]'
+                    }`}
+                  >
+                    {showCombos ? <EyeOff size={13} /> : <Eye size={13} />}
+                    <span>{showCombos ? 'Hide Combos' : 'Show Combos'}</span>
+                  </button>
+                )}
+                <GridColsToggle gridCols={gridCols} onChange={handleSetGridCols} />
+              </div>
             </div>
 
             {category.items.length === 0 ? (

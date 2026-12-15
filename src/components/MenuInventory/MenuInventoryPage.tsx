@@ -36,6 +36,7 @@ import {
   PricingModesManagerModal,
   type VariantFormRow,
 } from './PricingModeStudio';
+import ComboOffersModal from './ComboOffersModal';
 
 interface StockRingGaugeProps {
   percent: number;
@@ -322,6 +323,8 @@ export default function MenuInventoryPage({ onToggleSidebar }: MenuInventoryPage
     setIsItemModalOpen(false);
   };
 
+  const [isComboModalOpen, setIsComboModalOpen] = useState(false);
+
   const handleDeleteItem = (itemId: string) => {
     deleteMenuItem(itemId);
     setDeleteConfirmItemId(null);
@@ -390,6 +393,15 @@ export default function MenuInventoryPage({ onToggleSidebar }: MenuInventoryPage
             >
               <SlidersHorizontal size={16} className="text-bk-red shrink-0" />
               <span className="hidden sm:inline">Pricing Modes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsComboModalOpen(true)}
+              title="Create, Update & Delete Daily Combo Offers"
+              className="flex items-center justify-center gap-2 bg-rose-50 hover:bg-[#DC0914] text-[#DC0914] hover:text-white border border-rose-200 font-extrabold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl shadow-2xs hover:-translate-y-0.5 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+            >
+              <Sparkles size={16} className="shrink-0" />
+              <span className="hidden sm:inline">Combo Offers</span>
             </button>
             <button
               type="button"
@@ -1209,6 +1221,11 @@ export default function MenuInventoryPage({ onToggleSidebar }: MenuInventoryPage
         onSaveMode={savePricingMode}
         onDeleteMode={deletePricingMode}
         onResetModes={resetPricingModes}
+      />
+
+      <ComboOffersModal
+        isOpen={isComboModalOpen}
+        onClose={() => setIsComboModalOpen(false)}
       />
     </div>
   );

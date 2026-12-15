@@ -20,6 +20,7 @@ import {
 import type {
   BillingContextValue,
   CartItem,
+  ComboOffer,
   DiscountDraft,
   FinalizeOrderMeta,
   MenuCategory,
@@ -43,6 +44,7 @@ const STAFF_SHIFTS_KEY = 'bk_staff_shifts_v1';
 const CURRENT_USER_KEY = 'bk_current_user_v1';
 const ZOOM_KEY = 'bk_ui_zoom_v1';
 const PRICING_MODES_KEY = 'bk_pricing_modes_v1';
+const COMBO_OFFERS_KEY = 'bk_combo_offers_v1';
 
 function clampZoom(val: unknown): number {
   const num = Number(val);
@@ -745,6 +747,73 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setPricingModes(DEFAULT_PRICING_MODES);
   }, []);
 
+  const [comboOffers, setComboOffers] = useState<ComboOffer[]>(() => {
+    try {
+      const saved = localStorage.getItem(COMBO_OFFERS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore invalid localStorage
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COMBO_OFFERS_KEY, JSON.stringify(comboOffers));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [comboOffers]);
+
+  const addComboOffer = useCallback((offer: Omit<ComboOffer, 'id' | 'createdAt'>): ComboOffer => {
+    const newOffer: ComboOffer = {
+      ...offer,
+      id: `combo-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    setComboOffers((prev) => [newOffer, ...prev]);
+    return newOffer;
+  }, []);
+
+  const updateComboOffer = useCallback((id: string, patch: Partial<ComboOffer>) => {
+    setComboOffers((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  }, []);
+
+  const deleteComboOffer = useCallback((id: string) => {
+    setComboOffers((prev) => prev.filter((c) => c.id !== id));
+  }, []);
+
+  const toggleComboOfferActive = useCallback((id: string) => {
+    setComboOffers((prev) => prev.map((c) => (c.id === id ? { ...c, active: !c.active } : c)));
+  }, []);
+
+  const addComboToCart = useCallback((offer: ComboOffer) => {
+    const key = `combo__${offer.id}`;
+    const summary = offer.items
+      .map((i) => `${i.qty}x ${i.name}${i.variant ? ` (${i.variant})` : ''}`)
+      .join(' + ');
+    setCart((prev) => {
+      const existing = prev.find((c) => c.key === key);
+      if (existing) {
+        return prev.map((c) => (c.key === key ? { ...c, qty: c.qty + 1 } : c));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          itemId: key,
+          name: offer.name,
+          variant: summary || 'Combo Offer',
+          unitPrice: roundCurrency(offer.comboPrice),
+          qty: 1,
+        },
+      ];
+    });
+  }, []);
+
   const deleteMenuItem = useCallback((itemId: string) => {
     setCategories((prev) =>
       prev.map((cat) => ({
@@ -999,6 +1068,12 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     savePricingMode,
     deletePricingMode,
     resetPricingModes,
+    comboOffers,
+    addComboOffer,
+    updateComboOffer,
+    deleteComboOffer,
+    toggleComboOfferActive,
+    addComboToCart,
     exportBackup,
     importBackup,
     staffList,

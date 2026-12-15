@@ -12,8 +12,8 @@ export interface ParsedInvoiceNo {
 /**
  * Formats a year + sequence number into e.g. "BK-2026-1" or "BK-2027-1".
  */
-export function formatInvoiceNo(year: number, seq: number): string {
-  return `${INVOICE_PREFIX}-${year}-${seq}`;
+export function formatInvoiceNo(_year: number, seq: number): string {
+  return `${INVOICE_PREFIX}-${seq}`;
 }
 
 /**
@@ -25,13 +25,23 @@ export function parseInvoiceNo(invoiceNo: string | number | null | undefined): P
   const raw = String(invoiceNo).trim();
   if (!raw) return null;
 
-  const prefixedMatch = raw.match(/^BK-(\d{4})-(\d+)$/i);
+  const prefixedWithYearMatch = raw.match(/^BK-(\d{4})-(\d+)$/i);
+  if (prefixedWithYearMatch) {
+    return {
+      isPrefixed: true,
+      year: Number(prefixedWithYearMatch[1]),
+      seq: Number(prefixedWithYearMatch[2]),
+      raw: `${INVOICE_PREFIX}-${Number(prefixedWithYearMatch[2])}`,
+    };
+  }
+
+  const prefixedMatch = raw.match(/^BK-(\d+)$/i);
   if (prefixedMatch) {
     return {
       isPrefixed: true,
-      year: Number(prefixedMatch[1]),
-      seq: Number(prefixedMatch[2]),
-      raw: `${INVOICE_PREFIX}-${prefixedMatch[1]}-${Number(prefixedMatch[2])}`,
+      year: null,
+      seq: Number(prefixedMatch[1]),
+      raw: `${INVOICE_PREFIX}-${Number(prefixedMatch[1])}`,
     };
   }
 
@@ -55,28 +65,32 @@ export function parseInvoiceNo(invoiceNo: string | number | null | undefined): P
  */
 export function getNextInvoiceNo(existingOrders: Order[] = [], refDate: Date = new Date()): string {
   const targetYear = refDate.getFullYear();
-  let maxSeqForYear = 0;
+  let maxSeq = 0;
 
   (existingOrders || []).forEach((order) => {
     const parsed = parseInvoiceNo(order?.invoiceNo);
-    if (parsed && parsed.isPrefixed && parsed.year === targetYear && parsed.seq > maxSeqForYear) {
-      maxSeqForYear = parsed.seq;
+    if (parsed && parsed.isPrefixed && parsed.seq > maxSeq) {
+      maxSeq = parsed.seq;
     }
   });
 
-  return formatInvoiceNo(targetYear, maxSeqForYear + 1);
+  return formatInvoiceNo(targetYear, maxSeq + 1);
 }
 
 /**
  * Formats an invoice number for UI badges, receipts, and PDFs:
- * - "BK-2026-1" -> "#BK-2026-1"
+ * - "BK-2026-1" or "BK-1" -> "#BK-1"
  * - Legacy numeric 76 -> "#76"
  */
 export function formatDisplayInvoiceNo(invoiceNo: string | number | null | undefined): string {
   const raw = String(invoiceNo ?? '').trim();
   if (!raw) return '';
   const clean = raw.startsWith('#') ? raw.slice(1) : raw;
-  if (/^BK-\d{4}-\d+$/i.test(clean)) {
+  const withYear = clean.match(/^BK-\d{4}-(\d+)$/i);
+  if (withYear) {
+    return `#${INVOICE_PREFIX}-${Number(withYear[1])}`;
+  }
+  if (/^BK-\d+$/i.test(clean)) {
     return `#${clean.toUpperCase()}`;
   }
   return `#${clean}`;

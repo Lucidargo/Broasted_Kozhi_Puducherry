@@ -1,4 +1,4 @@
-import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from './invoiceUtils';
+import { formatDisplayInvoiceNo, parseInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from './invoiceUtils';
 import { getOrderDiscountInfo, getOrderPaymentAmounts, isSplitPaymentOrder } from './paymentUtils';
 import type { Order, StoreSettings } from '../types/billing';
 
@@ -18,6 +18,7 @@ export interface BuildThermalReceiptParams {
   storeSettings?: Partial<StoreSettings>;
   logoDataUrl?: string;
   isTestPrint?: boolean;
+  includeMiniBill?: boolean;
 }
 
 /**
@@ -135,6 +136,7 @@ export function buildThermalReceiptHtml({
   storeSettings = {},
   logoDataUrl = '',
   isTestPrint = false,
+  includeMiniBill = true,
 }: BuildThermalReceiptParams = {}): string {
   const activeOrder: Order =
     isTestPrint || !order
@@ -166,8 +168,8 @@ export function buildThermalReceiptHtml({
 
   const items = Array.isArray(activeOrder.items) ? activeOrder.items : [];
   const totalQty = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const tokenNo = parseInvoiceNo(activeOrder.invoiceNo)?.seq ?? activeOrder.invoiceNo;
   const curr = storeSettings?.currencySymbol || '₹';
-  const billTitle = (isTestPrint ? 'POS-80 TEST RECEIPT' : storeSettings?.billTitle || 'Bill of Supply').toUpperCase();
   const storeName = storeSettings?.storeName || 'Broasted Kozhi';
   const addressLines = String(storeSettings?.address || '')
     .split('\n')
@@ -489,6 +491,35 @@ export function buildThermalReceiptHtml({
       margin: 0.5mm auto 0 auto;
       line-height: 1.28;
     }
+
+    .mini-bill-page {
+      page-break-before: always;
+      break-before: page;
+      padding-top: 1.5mm;
+    }
+
+    .mini-badge {
+      display: inline-block;
+      border: 1.5px solid #000;
+      padding: 0.7mm 3.5mm;
+      font-size: 10.5px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .token-highlight {
+      display: inline-block;
+      background: #000000;
+      color: #ffffff;
+      padding: 1.5mm 6mm;
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
   </style>
 </head>
 <body>
@@ -505,8 +536,8 @@ export function buildThermalReceiptHtml({
 
     <div class="dashed-rule"></div>
 
-    <div class="bill-title-wrap">
-      <span class="bill-title-box">${escapeHtml(billTitle)}</span>
+    <div class="bill-title-wrap" style="text-align: right;">
+      <span class="token-highlight">Token No: ${escapeHtml(tokenNo)}</span>
     </div>
 
     <table class="meta-table">
@@ -620,6 +651,76 @@ export function buildThermalReceiptHtml({
       <div class="footer-title">Terms &amp; Conditions</div>
       <div class="footer-note">${escapeHtml(storeSettings?.footerNote || 'Thank you for doing business with us.')}</div>
     </div>
+
+    ${
+      !isTestPrint && includeMiniBill
+        ? `<div class="mini-bill-page">
+            <table style="width: 100%; border-collapse: collapse; margin-bottom: 2mm;">
+              <tr>
+                <td style="text-align: left; vertical-align: middle;">
+                  <span class="mini-badge">MINI BILL</span>
+                </td>
+                <td style="text-align: right; vertical-align: middle;">
+                  <span class="token-highlight">Token No: ${escapeHtml(tokenNo)}</span>
+                </td>
+              </tr>
+            </table>
+
+            <table class="meta-table">
+              <tr>
+                <td style="width: 44%; text-align: left;">
+                  <div class="meta-label">Invoice no</div>
+                  <div class="meta-val">${escapeHtml(formatDisplayInvoiceNo(activeOrder.invoiceNo))}</div>
+                </td>
+                <td style="width: 28%; text-align: center;">
+                  <div class="meta-label">Date</div>
+                  <div class="meta-val tabular">${escapeHtml(dateStr)}</div>
+                </td>
+                <td style="width: 28%; text-align: right;">
+                  <div class="meta-label">Time</div>
+                  <div class="meta-val tabular">${escapeHtml(timeStr)}</div>
+                </td>
+              </tr>
+            </table>
+
+            <table class="cust-table">
+              <tr>
+                <td style="width: 55%; text-align: left;">
+                  <div class="meta-label">Customer</div>
+                  <div class="meta-val">${escapeHtml(activeOrder.customerName || 'Walk-in Customer')}</div>
+                </td>
+                <td style="width: 45%; text-align: right;">
+                  <div class="meta-label">${activeOrder.customerPhone ? 'Phone' : 'Payment'}</div>
+                  <div class="meta-val tabular">${escapeHtml(activeOrder.customerPhone || activeOrder.paymentMode || 'Cash')}</div>
+                </td>
+              </tr>
+            </table>
+
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th class="col-item">Item</th>
+                  <th class="col-qty">Qty</th>
+                  <th class="col-amt">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsRowsHtml}
+              </tbody>
+            </table>
+
+            <div class="total-box" style="margin-top: 2mm;">
+              <table class="total-table">
+                <tr>
+                  <td style="text-align: left;">Total (${totalQty} qty)</td>
+                  <td style="text-align: right;" class="tabular">${escapeHtml(curr)}${Number(activeOrder.total || 0).toFixed(2)}</td>
+                </tr>
+              </table>
+            </div>
+          </div>`
+        : ''
+    }
   </div>
 </body>
 </html>`;

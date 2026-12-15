@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react'
 import {
   Trash2, Minus, Plus, ReceiptText, X,
   ShoppingCart, ArrowRight, Pencil, Phone, User, Check, AlertCircle, ChevronDown, ChevronUp,
-  Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent,
+  Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent, LayoutGrid, Rows3,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import {
@@ -57,16 +57,18 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     pricingModes,
   } = useBilling();
 
-  const itemVariantsMap = useMemo(() => {
-    const map = new Map<string, { variants: string[]; variantIcons?: Record<string, string> }>();
+  const itemMetaMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { image?: string; variants?: string[]; variantIcons?: Record<string, string> }
+    >();
     (categories || []).forEach((cat) => {
       (cat.items || []).forEach((it) => {
-        if (it.prices) {
-          map.set(it.id, {
-            variants: Object.keys(it.prices),
-            variantIcons: it.variantIcons,
-          });
-        }
+        map.set(it.id, {
+          image: it.image,
+          variants: it.prices ? Object.keys(it.prices) : undefined,
+          variantIcons: it.variantIcons,
+        });
       });
     });
     return map;
@@ -78,16 +80,36 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [prevIsCartOpen, setPrevIsCartOpen] = useState(isCartOpen);
   const [showCheckoutDetails, setShowCheckoutDetails] = useState(true);
+  const [isProceeding, setIsProceeding] = useState(false);
+  const [itemCols, setItemCols] = useState<1 | 2>(() => {
+    try {
+      return localStorage.getItem('bk_cart_item_cols') === '2' ? 2 : 1;
+    } catch {
+      return 1;
+    }
+  });
+
+  const handleSetItemCols = (cols: 1 | 2) => {
+    setItemCols(cols);
+    setOpenVariantKey(null);
+    try {
+      localStorage.setItem('bk_cart_item_cols', String(cols));
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   if (isCartOpen !== prevIsCartOpen) {
     setPrevIsCartOpen(isCartOpen);
     if (isCartOpen) {
       setShowCheckoutDetails(true);
+      setIsProceeding(false);
     }
   }
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cashInputRef = useRef<HTMLInputElement | null>(null);
   const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proceedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerSplitWarning = (msg: string) => {
     setSplitWarning(msg);
@@ -98,6 +120,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   useEffect(() => {
     return () => {
       if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+      if (proceedTimerRef.current) clearTimeout(proceedTimerRef.current);
     };
   }, []);
 
@@ -127,7 +150,9 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     (orders || []).forEach((o) => {
       const phone = (o.customerPhone || '').toString().trim();
       const name = (o.customerName || '').toString().trim();
-      if (phone || name) {
+      const isGenericWalkIn =
+        !phone && (name.toLowerCase() === 'walk-in customer' || name.toLowerCase() === 'walk-in');
+      if ((phone || name) && !isGenericWalkIn) {
         const key = phone || name;
         const existing = map.get(key);
         if (!existing || (name && !existing.name)) {
@@ -157,9 +182,12 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   }, [existingCustomerForPhone, customerName]);
 
   const isFullySelectedCustomer = useMemo(() => {
-    if (!customerPhone || !customerPhone.trim()) return false;
-    const phone = customerPhone.trim();
+    const phone = (customerPhone || '').trim();
     const name = (customerName || '').trim().toLowerCase();
+    if (!phone && (name === 'walk-in customer' || name === 'walk-in')) {
+      return true;
+    }
+    if (!phone && !name) return false;
     return savedCustomers.some(
       (c) => c.phone.trim() === phone && (c.name || '').trim().toLowerCase() === name
     );
@@ -173,10 +201,10 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     const qName = customerName ? customerName.trim().toLowerCase() : '';
 
     return savedCustomers.filter((c) => {
-      const phoneMatch = c.phone && c.phone.toLowerCase().includes(qPhone);
+      const phoneMatch = c.phone && c.phone.toLowerCase().startsWith(qPhone);
       if (!phoneMatch) return false;
       if (qName) {
-        return Boolean(c.name && c.name.toLowerCase().includes(qName));
+        return Boolean(c.name && c.name.toLowerCase().startsWith(qName));
       }
       return true;
     });
@@ -190,10 +218,10 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     const qPhone = customerPhone ? customerPhone.trim() : '';
 
     return savedCustomers.filter((c) => {
-      const nameMatch = c.name && c.name.toLowerCase().includes(qName);
+      const nameMatch = c.name && c.name.toLowerCase().startsWith(qName);
       if (!nameMatch) return false;
       if (qPhone) {
-        return Boolean(c.phone && c.phone.trim().includes(qPhone));
+        return Boolean(c.phone && c.phone.trim().startsWith(qPhone));
       }
       return true;
     });
@@ -278,6 +306,10 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   const bothSidesPositive = !requiresBothPositive || (parsedCash > 0 && parsedUpi > 0);
   const isSplitValid = !isSplitMode || (splitSumMatches && bothSidesPositive);
 
+  const discountMode: 'amount' | 'percent' = discountDraft?.type === 'percent' ? 'percent' : 'amount';
+  const discountRaw = String(discountDraft?.value ?? '');
+  const hasDiscount = discountSummary.amount > 0;
+
   const handleSelectPaymentMode = (mode: string) => {
     setPaymentMode(mode);
     setSplitWarning('');
@@ -337,10 +369,6 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     cashInputRef.current?.focus();
   };
 
-  const discountMode: 'amount' | 'percent' = discountDraft?.type === 'percent' ? 'percent' : 'amount';
-  const discountRaw = String(discountDraft?.value ?? '');
-  const hasDiscount = discountSummary.amount > 0;
-
   const handleSwitchDiscountMode = (nextMode: 'amount' | 'percent') => {
     if (nextMode === discountMode) return;
     setDiscountDraft({ type: nextMode, value: '' });
@@ -380,29 +408,171 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   };
 
   const handleProceed = () => {
-    if (cart.length === 0 || isNameMismatch || !isSplitValid) return;
+    if (cart.length === 0 || isNameMismatch || !isSplitValid || isProceeding) return;
     const paymentSplit = isSplitMode
       ? { cash: roundCurrency(parsedCash), upi: roundCurrency(parsedUpi) }
       : null;
-    onGenerateInvoice({
+    const snapshot = {
       paymentMode,
       paymentSplit,
       customerName,
       customerPhone,
       discount: discountDraft,
-    });
-    setCustomerName('');
-    setCustomerPhone('');
-    resetPaymentDraft();
-    setSplitWarning('');
+    };
+
+    setIsProceeding(true);
+    if (proceedTimerRef.current) clearTimeout(proceedTimerRef.current);
+    proceedTimerRef.current = setTimeout(() => {
+      onGenerateInvoice(snapshot);
+      setCustomerName('');
+      setCustomerPhone('');
+      resetPaymentDraft();
+      setSplitWarning('');
+      setShowCheckoutDetails(true);
+      setIsProceeding(false);
+      setIsCartOpen(false);
+    }, 240);
+  };
+
+  const handleCloseCart = () => {
+    if (proceedTimerRef.current) {
+      clearTimeout(proceedTimerRef.current);
+      proceedTimerRef.current = null;
+    }
+    setIsProceeding(false);
     setShowCheckoutDetails(true);
     setIsCartOpen(false);
   };
 
-  const handleCloseCart = () => {
-    setShowCheckoutDetails(true);
-    setIsCartOpen(false);
-  };
+  const displayPaymentModes = useMemo(
+    () => [PAYMENT_MODES[0], PAYMENT_MODES[1], PAYMENT_MODES[3], PAYMENT_MODES[2]] as const,
+    []
+  );
+
+  const subtotalSummaryCard = (
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-[#FFF7F8] to-[#FFEBEF] border border-rose-200/80 px-3 py-2.5 flex flex-col justify-center gap-1 h-full shadow-[0_2px_10px_rgba(220,9,20,0.05)]">
+      {/* Subtle soft-rose organic wave accent */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 240 120"
+        preserveAspectRatio="none"
+        className="pointer-events-none select-none absolute inset-0 w-full h-full opacity-55"
+      >
+        <path
+          d="M0,78 C55,55 110,98 175,65 C205,50 225,52 240,62 L240,120 L0,120 Z"
+          fill="#FECDD3"
+          fillOpacity="0.32"
+        />
+        <path
+          d="M0,96 C65,78 135,108 240,80 L240,120 L0,120 Z"
+          fill="#FDA4AF"
+          fillOpacity="0.22"
+        />
+      </svg>
+
+      <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-gray-600 font-semibold">
+        <span className="truncate">
+          Subtotal ({cartCount} {cartCount === 1 ? 'item' : 'items'})
+        </span>
+        <span className="tabular-nums font-bold text-gray-900 shrink-0">
+          ₹{formatShortAmount(cartSubtotal)}
+        </span>
+      </div>
+      {hasDiscount && (
+        <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-emerald-600 font-bold animate-fadeSlideUp">
+          <span className="truncate">
+            Discount
+            {discountMode === 'percent' && discountSummary.rate > 0
+              ? ` (${formatShortAmount(discountSummary.rate)}%)`
+              : ''}
+          </span>
+          <span className="tabular-nums shrink-0">
+            -₹{formatShortAmount(discountSummary.amount)}
+          </span>
+        </div>
+      )}
+      <div className="relative z-10 flex items-center justify-between gap-2 pt-1.5 mt-0.5 border-t border-rose-200/75">
+        <span className="text-[13px] font-black text-gray-900 tracking-tight">Total Amount</span>
+        <span className="text-xl sm:text-[22px] font-black text-[#DC0914] tabular-nums tracking-tight leading-none">
+          ₹{formatShortAmount(cartTotal)}
+        </span>
+      </div>
+    </div>
+  );
+
+  const renderProceedButton = (compact = false) => (
+    <button
+      type="button"
+      onClick={handleProceed}
+      disabled={isNameMismatch || !isSplitValid || isProceeding}
+      className={`group relative overflow-hidden w-full ${
+        compact ? 'py-2.5 px-3' : 'py-2.5 px-3'
+      } text-white font-extrabold rounded-full transition-all duration-300 active:scale-[0.98] flex items-center justify-between gap-2 cursor-pointer ${
+        isProceeding
+          ? 'scale-[0.98] bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 shadow-[0_8px_22px_rgba(16,185,129,0.38)] ring-2 ring-emerald-300/60'
+          : isNameMismatch || !isSplitValid
+          ? 'bg-gray-400 cursor-not-allowed opacity-70'
+          : editingOrder
+          ? 'btn-sheen bg-gradient-to-r from-amber-600 via-amber-600 to-amber-700 shadow-[0_8px_22px_rgba(217,119,6,0.34)] hover:shadow-[0_12px_28px_rgba(217,119,6,0.42)] hover:-translate-y-0.5'
+          : 'btn-sheen bg-gradient-to-r from-[#FF1E2E] via-[#DC0914] to-[#B00610] shadow-[0_8px_22px_rgba(220,9,20,0.36)] hover:shadow-[0_12px_28px_rgba(220,9,20,0.46)] hover:-translate-y-0.5'
+      }`}
+    >
+      {/* Subtle glossy ribbon curve inside CTA */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 60"
+        preserveAspectRatio="none"
+        className="pointer-events-none select-none absolute inset-0 w-full h-full opacity-30"
+      >
+        <path
+          d="M0,45 C90,10 210,55 320,18 C355,6 382,12 400,22 L400,60 L0,60 Z"
+          fill="#FFFFFF"
+          fillOpacity="0.18"
+        />
+      </svg>
+
+      {/* Animated circular arrow/check icon: starts on LEFT, glides smoothly to RIGHT on click */}
+      <span
+        className={`absolute top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white flex items-center justify-center shadow-sm transition-all duration-300 ease-out ${
+          isProceeding
+            ? 'left-[calc(100%-34px)] text-emerald-600 scale-105'
+            : 'left-1.5 text-[#DC0914] group-hover:translate-x-0.5'
+        }`}
+      >
+        {isProceeding ? (
+          <CheckCircle2 size={15} className="animate-pop-badge text-emerald-600" />
+        ) : (
+          <ArrowRight size={15} strokeWidth={2.8} />
+        )}
+      </span>
+
+      {/* Left balance slot so title stays dead-center */}
+      {!compact && (
+        <span className="relative z-10 min-w-[30px] flex items-center justify-start shrink-0 pl-8">
+          <span className="bg-white/18 text-white text-[10.5px] font-black px-2 py-0.5 rounded-full backdrop-blur-xs tabular-nums">
+            ₹{formatShortAmount(cartTotal)}
+          </span>
+        </span>
+      )}
+
+      <span
+        className={`relative z-10 font-black tracking-wide flex items-center justify-center gap-1.5 truncate ${
+          compact ? 'text-xs flex-1 px-8' : 'text-[13.5px] sm:text-sm pr-2'
+        }`}
+      >
+        <ReceiptText size={16} className="shrink-0 opacity-95" />
+        <span>
+          {isProceeding
+            ? editingOrder
+              ? 'Updating Bill…'
+              : 'Generating Bill…'
+            : editingOrder
+            ? `Update (${formatDisplayInvoiceNo(editingOrder.invoiceNo)})`
+            : 'Proceed to Bill'}
+        </span>
+      </span>
+    </button>
+  );
 
   return (
     <>
@@ -414,50 +584,104 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
       )}
 
       <aside
-        className={`fixed top-0 right-0 h-full z-[70] w-full max-w-[400px] flex flex-col bg-white border-l border-bk-gold/40 shadow-[-12px_0_40px_rgba(42,27,27,0.18)] transition-all duration-300 ease-out ${
+        className={`fixed top-0 right-0 h-full z-[70] w-full sm:w-1/2 flex flex-col bg-[#FFF8F9] border-l border-rose-200/80 shadow-[-12px_0_40px_rgba(24,10,14,0.2)] transition-all duration-300 ease-out ${
           isCartOpen ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'
         }`}
       >
-        <div className="h-1 w-full bg-gradient-to-r from-bk-red via-bk-gold to-bk-red shrink-0" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#DC0914] via-[#FB7185] to-[#DC0914] shrink-0" />
 
-        <div className="px-4 py-3.5 border-b border-bk-gold/25 flex items-center justify-between bg-gradient-to-r from-white via-[#fffcf5] to-white shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-bk-red to-bk-red-dark text-white flex items-center justify-center shadow-[0_4px_12px_rgba(228,33,43,0.28)] shrink-0">
-              <ReceiptText size={18} />
+        <div className="relative overflow-hidden px-4 py-3.5 border-b border-rose-100 flex items-center justify-between bg-gradient-to-r from-[#FFF7F8] via-white to-[#FFF0F3] shrink-0">
+          {/* Soft rose wave background */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 560 80"
+            preserveAspectRatio="none"
+            className="pointer-events-none select-none absolute inset-0 w-full h-full opacity-75"
+          >
+            <path
+              d="M170,0 C245,45 350,15 445,48 C495,65 535,55 560,35 L560,80 L170,80 Z"
+              fill="#FFE4E8"
+              fillOpacity="0.45"
+            />
+            <path
+              d="M260,80 C340,25 430,68 560,12 L560,80 Z"
+              fill="#FECDD3"
+              fillOpacity="0.3"
+            />
+          </svg>
+
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF2737] to-[#C40712] text-white flex items-center justify-center shadow-[0_6px_14px_rgba(220,9,20,0.28)] shrink-0">
+              <ReceiptText size={19} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="font-black text-bk-charcoal text-base tracking-tight truncate">
+                <h3 className="font-black text-gray-900 text-base tracking-tight truncate">
                   {editingOrder ? `Invoice ${formatDisplayInvoiceNo(editingOrder.invoiceNo)}` : 'Current Order'}
                 </h3>
-                <span className="animate-pop-badge text-[11px] bg-gradient-to-r from-bk-gold to-amber-400 text-bk-charcoal font-black px-2 py-0.5 rounded-full shadow-2xs shrink-0">
+                <span className="animate-pop-badge text-[11px] bg-[#FFE1E6] text-[#C80815] font-black px-2 py-0.5 rounded-full border border-rose-200/80 shrink-0">
                   {cartCount}
                 </span>
               </div>
-              <p className="text-[11px] font-semibold text-bk-charcoal/50 leading-none mt-0.5">
+              <p className="text-[11px] font-semibold text-gray-500 leading-none mt-0.5">
                 {cart.length === 0
                   ? 'Ready to add menu items'
-                  : `${cart.length} line item${cart.length !== 1 ? 's' : ''} · ₹${cartTotal}`}
+                  : `${cart.length} line item${cart.length !== 1 ? 's' : ''} · ₹${formatShortAmount(cartTotal)}`}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative z-10 flex items-center gap-1.5 shrink-0">
             {cart.length > 0 && (
-              <button
-                type="button"
-                onClick={clearCart}
-                className="flex items-center gap-1 text-[11px] font-extrabold text-bk-red bg-red-50/90 hover:bg-bk-red hover:text-white border border-red-200 hover:border-bk-red px-2.5 py-1.5 rounded-full transition-all duration-200 active:scale-95"
-                title="Remove all items from cart"
-              >
-                <Trash2 size={11} />
-                <span>Clear All</span>
-              </button>
+              <>
+                <div
+                  className="inline-flex items-center bg-white border border-rose-200/80 rounded-full p-0.5 shadow-2xs"
+                  role="group"
+                  aria-label="Order items layout"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSetItemCols(1)}
+                    title="1-column list view"
+                    aria-label="1-column list view"
+                    className={`w-6.5 h-6.5 rounded-full flex items-center justify-center transition cursor-pointer ${
+                      itemCols === 1
+                        ? 'bg-gradient-to-r from-[#E10914] to-[#B90611] text-white shadow-2xs'
+                        : 'text-gray-500 hover:text-[#DC0914] hover:bg-rose-50'
+                    }`}
+                  >
+                    <Rows3 size={12.5} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSetItemCols(2)}
+                    title="1 row 2 columns grid view"
+                    aria-label="2-column grid view"
+                    className={`w-6.5 h-6.5 rounded-full flex items-center justify-center transition cursor-pointer ${
+                      itemCols === 2
+                        ? 'bg-gradient-to-r from-[#E10914] to-[#B90611] text-white shadow-2xs'
+                        : 'text-gray-500 hover:text-[#DC0914] hover:bg-rose-50'
+                    }`}
+                  >
+                    <LayoutGrid size={12.5} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={clearCart}
+                  className="flex items-center gap-1 text-[11px] font-extrabold text-[#DC0914] bg-[#FFF1F2] hover:bg-[#DC0914] hover:text-white border border-rose-200 hover:border-[#DC0914] px-2.5 py-1.5 rounded-full transition-all duration-200 active:scale-95 cursor-pointer"
+                  title="Remove all items from cart"
+                >
+                  <Trash2 size={11.5} />
+                  <span>Clear All</span>
+                </button>
+              </>
             )}
             <button
               type="button"
               onClick={handleCloseCart}
-              className="w-8 h-8 rounded-full bg-bk-cream hover:bg-gray-200 text-bk-charcoal/60 hover:text-bk-charcoal flex items-center justify-center transition active:scale-90 border border-bk-gold/25"
+              className="w-8 h-8 rounded-full bg-white hover:bg-rose-50 text-gray-700 hover:text-[#DC0914] flex items-center justify-center transition active:scale-90 border border-gray-200/90 shadow-xs cursor-pointer"
               title="Close order drawer"
             >
               <X size={16} />
@@ -482,187 +706,274 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
         )}
 
         <div
-          className="flex-1 overflow-y-auto px-3.5 pt-3 pb-5 space-y-2.5 bg-gradient-to-b from-[#fffbf3] to-[#f9efe0]"
+          className="flex-1 overflow-y-auto px-3.5 pt-3 pb-5 space-y-2.5 bg-gradient-to-b from-[#FFFDFD] via-[#FFF8F9] to-[#FFF1F3]"
           onScroll={() => {
             if (openVariantKey) setOpenVariantKey(null);
           }}
         >
           {cart.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center py-20 px-4 animate-fadeSlideUp">
-              <div className="w-20 h-20 rounded-3xl bg-white border border-bk-gold/30 shadow-md flex items-center justify-center mb-4 relative">
-                <ShoppingCart size={32} className="text-bk-red/75" />
-                <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-bk-gold text-bk-charcoal text-xs font-black flex items-center justify-center shadow-xs">
+              <div className="w-20 h-20 rounded-3xl bg-white border border-rose-200/70 shadow-md flex items-center justify-center mb-4 relative">
+                <ShoppingCart size={32} className="text-[#DC0914]/80" />
+                <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#DC0914] text-white text-xs font-black flex items-center justify-center shadow-xs">
                   0
                 </span>
               </div>
-              <p className="font-black text-bk-charcoal/75 text-base">Your order is empty</p>
-              <p className="text-xs text-bk-charcoal/45 mt-1 max-w-[220px] leading-relaxed">
+              <p className="font-black text-gray-800 text-base">Your order is empty</p>
+              <p className="text-xs text-gray-500 mt-1 max-w-[220px] leading-relaxed">
                 Tap any dish from the menu grid to start building this bill.
               </p>
             </div>
           ) : (
-            cart.map((c, idx) => {
-              const isVariantItem = c.variant !== null && c.variant !== undefined;
-              const isPopoverOpen = openVariantKey === c.key;
-              const openUpward = idx >= cart.length - 2 && idx > 0;
-              const lineTotal = roundCurrency(c.unitPrice * c.qty);
+            <div
+              className={
+                itemCols === 2
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch'
+                  : 'space-y-2.5'
+              }
+            >
+              {cart.map((c, idx) => {
+                const isComboItem = c.key.startsWith('combo__');
+                const isVariantItem = !isComboItem && c.variant !== null && c.variant !== undefined;
+                const isPopoverOpen = openVariantKey === c.key;
+                const openUpward =
+                  itemCols === 2
+                    ? idx >= Math.floor((cart.length - 1) / 2) * 2 && idx >= 2
+                    : idx >= cart.length - 2 && idx > 0;
+                const lineTotal = roundCurrency(c.unitPrice * c.qty);
+                const meta = itemMetaMap.get(c.itemId || c.key.split('__')[0]);
+                const availableVars = meta?.variants || VARIANTS;
+                const itemImage = meta?.image;
 
-              return (
-                <div
-                  key={c.key}
-                  className={`group bg-white rounded-2xl p-3 border transition-all duration-200 animate-fadeSlideUp relative overflow-visible ${
-                    isPopoverOpen
-                      ? 'z-30 border-bk-red/50 shadow-[0_8px_24px_rgba(228,33,43,0.12)] ring-1 ring-bk-red/20'
-                      : 'z-10 border-bk-gold/25 shadow-[0_2px_10px_rgba(42,27,27,0.04)] hover:border-bk-gold/70 hover:shadow-[0_6px_16px_rgba(244,179,36,0.14)]'
-                  }`}
-                  style={{ animationDelay: `${Math.min(idx * 35, 220)}ms` }}
-                >
-                  <span className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full bg-gradient-to-b from-bk-red to-bk-gold opacity-75 group-hover:opacity-100 transition-opacity" />
-
-                  <div className="pl-1.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-[13.5px] font-extrabold text-bk-charcoal leading-snug break-words flex-1">
-                        {c.name}
-                      </p>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-sm font-black text-bk-red tabular-nums">
-                          ₹{lineTotal}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeFromCart(c.key)}
-                          className="w-6 h-6 rounded-lg text-gray-300 hover:text-bk-red hover:bg-red-50 flex items-center justify-center transition active:scale-90"
-                          title="Remove item"
-                        >
-                          <Trash2 size={13.5} />
-                        </button>
+                return (
+                  <div
+                    key={c.key}
+                    className={`group bg-white rounded-2xl border transition-all duration-200 animate-fadeSlideUp relative overflow-visible flex flex-col justify-center ${
+                      itemCols === 2 ? 'p-2.5 h-full' : 'p-2.5 sm:p-3'
+                    } ${
+                      isPopoverOpen
+                        ? 'z-30 border-[#DC0914]/50 shadow-[0_8px_24px_rgba(220,9,20,0.12)] ring-1 ring-rose-200'
+                        : 'z-10 border-rose-100/90 shadow-[0_3px_12px_rgba(17,24,39,0.05)] hover:border-rose-300/80 hover:shadow-[0_6px_18px_rgba(220,9,20,0.09)]'
+                    }`}
+                    style={{ animationDelay: `${Math.min(idx * 35, 220)}ms` }}
+                  >
+                    <div className={`flex items-center ${itemCols === 2 ? 'gap-2.5' : 'gap-3'}`}>
+                      {/* Item Thumbnail */}
+                      <div
+                        className={`rounded-xl overflow-hidden bg-gradient-to-br from-rose-50 to-rose-100/70 border border-rose-100 shrink-0 shadow-2xs relative flex items-center justify-center ${
+                          itemCols === 2 ? 'w-11 h-11' : 'w-13 h-13 sm:w-14 sm:h-14'
+                        }`}
+                      >
+                        {itemImage ? (
+                          <img
+                            src={itemImage}
+                            alt={c.name}
+                            loading="eager"
+                            decoding="async"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <span className="text-xs font-black text-[#DC0914]/80 tracking-tight">BK</span>
+                        )}
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {isVariantItem && (() => {
-                          const meta = itemVariantsMap.get(c.itemId || c.key.split('__')[0]);
-                          const availableVars = meta?.variants || VARIANTS;
-                          const ActiveVarIcon = getVariantIconComponent(
-                            c.variant || '',
-                            meta?.variantIcons,
-                            pricingModes
-                          );
-                          return (
-                            <div
-                              className="relative inline-block variant-popover-container"
-                              data-variant-container={c.key}
+                      <div className={`flex-1 min-w-0 ${itemCols === 2 ? 'space-y-1.5' : 'space-y-2'}`}>
+                        <div className="flex items-start justify-between gap-1.5">
+                          <p
+                            className={`font-extrabold text-gray-900 leading-snug break-words flex-1 ${
+                              itemCols === 2 ? 'text-[12.5px] line-clamp-2' : 'text-[13.5px]'
+                            }`}
+                            title={c.name}
+                          >
+                            {c.name}
+                          </p>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`font-black text-[#DC0914] tabular-nums ${
+                                itemCols === 2 ? 'text-sm' : 'text-[15px]'
+                              }`}
                             >
-                              <button
-                                type="button"
-                                onClick={() => setOpenVariantKey(isPopoverOpen ? null : c.key)}
-                                className={`flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border transition active:scale-95 whitespace-nowrap ${
-                                  isPopoverOpen
-                                    ? 'bg-bk-red text-white border-bk-red shadow-xs'
-                                    : 'text-amber-950 bg-[#fff9ec] hover:bg-amber-100/80 border-amber-400/70'
-                                }`}
-                                title="Change flavor / variant"
+                              ₹{formatShortAmount(lineTotal)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeFromCart(c.key)}
+                              className="w-5.5 h-5.5 rounded-lg text-gray-300 hover:text-[#DC0914] hover:bg-rose-50 flex items-center justify-center transition active:scale-90 cursor-pointer"
+                              title="Remove item"
+                            >
+                              <Trash2 size={itemCols === 2 ? 12.5 : 13.5} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1 min-w-0">
+                            {isComboItem && c.variant && (
+                              <span
+                                className="text-[10px] font-bold text-[#DC0914] bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded-full truncate max-w-[140px]"
+                                title={c.variant}
                               >
-                                <ActiveVarIcon
-                                  size={11}
-                                  strokeWidth={2.4}
-                                  className={isPopoverOpen ? 'text-white' : 'text-bk-red'}
-                                />
-                                <span>{c.variant}</span>
-                                <ChevronDown
-                                  size={11}
-                                  strokeWidth={2.6}
-                                  className={`transition-transform duration-200 ${
-                                    isPopoverOpen ? 'rotate-180 text-white' : 'text-amber-700'
-                                  }`}
-                                />
-                              </button>
-
-                              {isPopoverOpen && (
+                                Combo
+                              </span>
+                            )}
+                            {isVariantItem && (() => {
+                              const ActiveVarIcon = getVariantIconComponent(
+                                c.variant || '',
+                                meta?.variantIcons,
+                                pricingModes
+                              );
+                              return (
                                 <div
-                                  className={`absolute left-0 min-w-[128px] bg-white border border-bk-gold/60 rounded-xl shadow-2xl z-50 overflow-hidden py-0.5 animate-fadeSlideUp divide-y divide-amber-100/60 ${
-                                    openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                  }`}
+                                  className="relative inline-block variant-popover-container"
+                                  data-variant-container={c.key}
                                 >
-                                  {availableVars.map((v) => {
-                                    const isSelected = c.variant === v;
-                                    const OptIcon = getVariantIconComponent(
-                                      v,
-                                      meta?.variantIcons,
-                                      pricingModes
-                                    );
-                                    return (
-                                      <button
-                                        key={v}
-                                        type="button"
-                                        onClick={() => {
-                                          updateCartItemVariant(c.key, v);
-                                          setOpenVariantKey(null);
-                                        }}
-                                        className={`w-full text-left px-2.5 py-1.5 text-[11px] transition flex items-center justify-between gap-2 ${
-                                          isSelected
-                                            ? 'bg-red-50 text-bk-red font-black'
-                                            : 'text-bk-charcoal hover:bg-[#fffaf0] hover:text-bk-red font-semibold'
-                                        }`}
-                                      >
-                                        <span className="flex items-center gap-1.5 truncate">
-                                          <OptIcon
-                                            size={12}
-                                            strokeWidth={2.3}
-                                            className={isSelected ? 'text-bk-red' : 'text-bk-gold-dark'}
-                                          />
-                                          <span className="truncate">{v}</span>
-                                        </span>
-                                        {isSelected && (
-                                          <Check size={12} className="text-bk-red shrink-0" strokeWidth={2.8} />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
+                                  <button
+                                    type="button"
+                                    onClick={() => setOpenVariantKey(isPopoverOpen ? null : c.key)}
+                                    className={`flex items-center gap-1 font-bold rounded-full border transition active:scale-95 whitespace-nowrap cursor-pointer ${
+                                      itemCols === 2 ? 'text-[10px] px-2 py-0.5' : 'text-[11px] px-2.5 py-0.5'
+                                    } ${
+                                      isPopoverOpen
+                                        ? 'bg-[#DC0914] text-white border-[#DC0914] shadow-xs'
+                                        : 'text-gray-800 bg-[#FFF1F2] hover:bg-[#FFE4E8] border-rose-200/80'
+                                    }`}
+                                    title="Change flavor / variant"
+                                  >
+                                    <ActiveVarIcon
+                                      size={itemCols === 2 ? 10 : 11}
+                                      strokeWidth={2.4}
+                                      className={isPopoverOpen ? 'text-white' : 'text-[#DC0914]'}
+                                    />
+                                    <span>{c.variant}</span>
+                                    <ChevronDown
+                                      size={itemCols === 2 ? 10 : 11}
+                                      strokeWidth={2.6}
+                                      className={`transition-transform duration-200 ${
+                                        isPopoverOpen ? 'rotate-180 text-white' : 'text-rose-500'
+                                      }`}
+                                    />
+                                  </button>
+
+                                  {isPopoverOpen && (
+                                    <div
+                                      className={`absolute left-0 min-w-[128px] bg-white border border-rose-200 rounded-xl shadow-2xl z-50 overflow-hidden py-0.5 animate-fadeSlideUp divide-y divide-rose-50 ${
+                                        openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                      }`}
+                                    >
+                                      {availableVars.map((v) => {
+                                        const isSelected = c.variant === v;
+                                        const OptIcon = getVariantIconComponent(
+                                          v,
+                                          meta?.variantIcons,
+                                          pricingModes
+                                        );
+                                        return (
+                                          <button
+                                            key={v}
+                                            type="button"
+                                            onClick={() => {
+                                              updateCartItemVariant(c.key, v);
+                                              setOpenVariantKey(null);
+                                            }}
+                                            className={`w-full text-left px-2.5 py-1.5 text-[11px] transition flex items-center justify-between gap-2 cursor-pointer ${
+                                              isSelected
+                                                ? 'bg-rose-50 text-[#DC0914] font-black'
+                                                : 'text-gray-800 hover:bg-rose-50/60 hover:text-[#DC0914] font-semibold'
+                                            }`}
+                                          >
+                                            <span className="flex items-center gap-1.5 truncate">
+                                              <OptIcon
+                                                size={12}
+                                                strokeWidth={2.3}
+                                                className={isSelected ? 'text-[#DC0914]' : 'text-gray-500'}
+                                              />
+                                              <span className="truncate">{v}</span>
+                                            </span>
+                                            {isSelected && (
+                                              <Check size={12} className="text-[#DC0914] shrink-0" strokeWidth={2.8} />
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                              );
+                            })()}
 
-                        <span className="text-[11px] text-bk-charcoal/55 font-semibold whitespace-nowrap">
-                          {isVariantItem ? '· ' : ''}₹{c.unitPrice} each
-                        </span>
-                      </div>
+                            <span
+                              className={`text-gray-500 font-semibold whitespace-nowrap tabular-nums ${
+                                itemCols === 2 ? 'text-[10.5px]' : 'text-[11px]'
+                              }`}
+                            >
+                              {isVariantItem ? '· ' : ''}₹{formatShortAmount(c.unitPrice)}
+                              {itemCols === 1 ? ' each' : ''}
+                            </span>
+                          </div>
 
-                      <div className="flex items-center bg-[#fffaf0] rounded-full p-0.5 border border-bk-gold/55 shadow-2xs shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => updateQty(c.key, c.qty - 1)}
-                          className="w-6.5 h-6.5 rounded-full bg-white hover:bg-red-50 text-bk-charcoal hover:text-bk-red font-extrabold flex items-center justify-center transition active:scale-90 border border-bk-gold/30"
-                          title="Decrease quantity"
-                        >
-                          <Minus size={12} strokeWidth={3} />
-                        </button>
-                        <span className="w-7 text-center text-xs font-black text-bk-charcoal tabular-nums">
-                          {c.qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateQty(c.key, c.qty + 1)}
-                          className="w-6.5 h-6.5 rounded-full bg-gradient-to-br from-bk-gold to-amber-500 hover:from-amber-500 hover:to-amber-600 text-bk-charcoal font-extrabold flex items-center justify-center transition active:scale-90 shadow-2xs"
-                          title="Increase quantity"
-                        >
-                          <Plus size={12} strokeWidth={3} />
-                        </button>
+                          <div className="flex items-center gap-0.5 bg-white rounded-full p-0.5 border border-gray-200/90 shadow-2xs shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => updateQty(c.key, c.qty - 1)}
+                              className={`rounded-full bg-white hover:bg-rose-50 text-gray-700 hover:text-[#DC0914] font-extrabold flex items-center justify-center transition active:scale-90 border border-gray-200/80 cursor-pointer ${
+                                itemCols === 2 ? 'w-5.5 h-5.5' : 'w-6.5 h-6.5'
+                              }`}
+                              title="Decrease quantity"
+                            >
+                              <Minus size={itemCols === 2 ? 11 : 12} strokeWidth={3} />
+                            </button>
+                            <span
+                              className={`text-center font-black text-gray-900 tabular-nums ${
+                                itemCols === 2 ? 'w-5.5 text-[11.5px]' : 'w-7 text-xs'
+                              }`}
+                            >
+                              {c.qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateQty(c.key, c.qty + 1)}
+                              className={`rounded-full bg-gradient-to-br from-[#FF2030] to-[#C80815] hover:from-[#DC0914] hover:to-[#A50610] text-white font-extrabold flex items-center justify-center transition active:scale-90 shadow-[0_2px_6px_rgba(220,9,20,0.3)] cursor-pointer ${
+                                itemCols === 2 ? 'w-5.5 h-5.5' : 'w-6.5 h-6.5'
+                              }`}
+                              title="Increase quantity"
+                            >
+                              <Plus size={itemCols === 2 ? 11 : 12} strokeWidth={3} />
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
 
         {cart.length > 0 && (
-          <div className="border-t border-bk-gold/40 px-4 pt-3 pb-3.5 space-y-2.5 bg-white shadow-[0_-8px_24px_rgba(42,27,27,0.06)] shrink-0 relative z-40">
+          <div className="border-t border-rose-200/70 px-3.5 sm:px-4 pt-3 pb-3 space-y-2.5 bg-gradient-to-b from-[#FFF5F7] via-[#FFF9FA] to-[#FFF1F4] shadow-[0_-10px_28px_rgba(24,10,14,0.06)] shrink-0 relative z-40">
+            {/* Soft rose curved wave backdrop inside checkout area (clipped independently so popovers stay unclipped) */}
+            <div className="pointer-events-none select-none absolute inset-0 overflow-hidden">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 560 320"
+                preserveAspectRatio="none"
+                className="w-full h-full opacity-55"
+              >
+                <path
+                  d="M0,42 C140,85 260,5 420,52 C485,72 530,55 560,38 L560,320 L0,320 Z"
+                  fill="#FFE4E8"
+                  fillOpacity="0.45"
+                />
+                <path
+                  d="M0,210 C150,155 310,255 560,175 L560,320 L0,320 Z"
+                  fill="#FECDD3"
+                  fillOpacity="0.3"
+                />
+              </svg>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowCheckoutDetails((v) => !v)}
@@ -671,286 +982,261 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                   ? 'Collapse payment & customer details to show more items'
                   : 'Expand payment & customer details'
               }
-              className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-3 py-0.5 rounded-full bg-white hover:bg-[#fffaf0] text-bk-charcoal/80 hover:text-bk-red border border-bk-gold/55 hover:border-bk-red/50 shadow-sm text-[10px] font-extrabold transition-all duration-200 active:scale-95 whitespace-nowrap cursor-pointer"
+              className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-3.5 py-0.5 rounded-full bg-white hover:bg-rose-50 text-gray-800 hover:text-[#DC0914] border border-rose-200/80 hover:border-rose-300 shadow-[0_2px_8px_rgba(17,24,39,0.08)] text-[10.5px] font-extrabold transition-all duration-200 active:scale-95 whitespace-nowrap cursor-pointer"
             >
               {showCheckoutDetails ? (
                 <>
-                  <ChevronDown size={13} strokeWidth={2.8} className="text-bk-red" />
+                  <ChevronDown size={13} strokeWidth={2.8} className="text-[#DC0914]" />
                   <span>Hide Details</span>
                 </>
               ) : (
                 <>
-                  <ChevronUp size={13} strokeWidth={2.8} className="text-bk-red" />
+                  <ChevronUp size={13} strokeWidth={2.8} className="text-[#DC0914]" />
                   <span>Show Details</span>
                 </>
               )}
             </button>
 
             {showCheckoutDetails ? (
-              <div className="space-y-2.5">
-                <div className="space-y-1.5 relative z-[60]" ref={containerRef}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-bk-charcoal/55">
-                      Customer Details
-                    </span>
-                    {(customerPhone || customerName) && (
-                      <button
-                        type="button"
-                        onClick={handleClearCustomer}
-                        className="text-[10.5px] font-bold text-bk-red/80 hover:text-bk-red flex items-center gap-0.5 transition"
-                      >
-                        <X size={11} />
-                        <span>Clear</span>
-                      </button>
+              <div className="relative z-10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch">
+                {/* ── Left Column: Customer Details + Payment Mode ── */}
+                <div className="min-w-0 bg-white/95 rounded-t-2xl rounded-br-2xl rounded-bl-none border border-rose-100/90 p-2.5 shadow-[0_2px_10px_rgba(17,24,39,0.04)] flex flex-col justify-between gap-2.5">
+                  {/* Customer Details */}
+                  <div className="space-y-1.5 relative z-[60]" ref={containerRef}>
+                    <div className="flex items-center justify-between gap-1.5 min-h-[22px]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <User size={12.5} className="text-[#DC0914] shrink-0" />
+                        <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 truncate">
+                          Customer Details
+                        </span>
+                      </div>
+                      {(customerPhone || customerName) && (
+                        <button
+                          type="button"
+                          onClick={handleClearCustomer}
+                          className="text-[10px] font-bold text-[#DC0914]/80 hover:text-[#DC0914] flex items-center gap-0.5 transition cursor-pointer"
+                        >
+                          <X size={10.5} />
+                          <span>Clear</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="relative">
+                        <div className="relative flex items-center">
+                          <Phone
+                            size={12.5}
+                            className="absolute left-3 text-[#DC0914] pointer-events-none shrink-0"
+                          />
+                          <input
+                            type="tel"
+                            value={customerPhone}
+                            onChange={(e) => {
+                              const val = e.target.value.replace(/\D/g, '');
+                              setCustomerPhone(val);
+                              setActiveDropdown('phone');
+                              setHighlightedIndex(-1);
+                            }}
+                            onFocus={() => {
+                              if (customerPhone.trim() && !isFullySelectedCustomer) {
+                                setActiveDropdown('phone');
+                                setHighlightedIndex(-1);
+                              }
+                            }}
+                            onKeyDown={handleKeyDown}
+                            placeholder="Contact No"
+                            maxLength={15}
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            className={`w-full h-[34px] text-xs border rounded-full pl-8 pr-3 outline-none transition bg-white font-semibold shadow-2xs ${
+                              isNameMismatch
+                                ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-100'
+                                : 'border-gray-200/90 focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100'
+                            }`}
+                          />
+                        </div>
+
+                        {activeDropdown === 'phone' && phoneFilteredCustomers.length > 0 && (
+                          <div className="absolute left-0 w-[260px] bottom-full mb-2 bg-white border border-rose-200 rounded-xl shadow-[0_14px_34px_rgba(24,10,14,0.2)] z-[70] max-h-48 overflow-y-auto divide-y divide-gray-100">
+                            <div className="px-3 py-1.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider bg-rose-50/80 flex items-center justify-between border-b border-rose-100 sticky top-0">
+                              <span>Saved ({phoneFilteredCustomers.length})</span>
+                              <span className="text-[9px] text-[#DC0914] font-semibold">↑↓ Enter</span>
+                            </div>
+                            {phoneFilteredCustomers.map((cust, idx) => {
+                              const isSelected = idx === highlightedIndex;
+                              return (
+                                <button
+                                  key={`phone-${cust.phone}-${idx}`}
+                                  type="button"
+                                  onClick={() => handleSelectCustomer(cust)}
+                                  onMouseEnter={() => setHighlightedIndex(idx)}
+                                  className={`w-full text-left px-3 py-2 flex items-center justify-between group transition ${
+                                    isSelected
+                                      ? 'bg-rose-50 border-l-4 border-[#DC0914] text-[#DC0914] font-bold'
+                                      : 'hover:bg-rose-50/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div
+                                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition ${
+                                        isSelected ? 'bg-[#DC0914] text-white' : 'bg-rose-50 text-[#DC0914]'
+                                      }`}
+                                    >
+                                      <Phone size={11} />
+                                    </div>
+                                    <span
+                                      className={`text-xs truncate ${
+                                        isSelected ? 'font-extrabold text-[#DC0914]' : 'font-bold text-gray-900'
+                                      }`}
+                                    >
+                                      {cust.phone || 'No Phone'}
+                                    </span>
+                                  </div>
+                                  {cust.name ? (
+                                    <span
+                                      className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
+                                        isSelected ? 'bg-[#DC0914] text-white font-bold' : 'bg-gray-100 text-gray-600'
+                                      }`}
+                                    >
+                                      {cust.name}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-gray-400 italic">No Name</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="relative">
+                        <div className="relative flex items-center">
+                          <User
+                            size={12.5}
+                            className="absolute left-3 text-[#DC0914] pointer-events-none shrink-0"
+                          />
+                          <input
+                            value={customerName}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const capitalized = val.replace(/\b\w/g, (c) => c.toUpperCase());
+                              setCustomerName(capitalized);
+                              setActiveDropdown('name');
+                              setHighlightedIndex(-1);
+                            }}
+                            onFocus={() => {
+                              if (customerName.trim() && !isFullySelectedCustomer) {
+                                setActiveDropdown('name');
+                                setHighlightedIndex(-1);
+                              }
+                            }}
+                            onKeyDown={handleKeyDown}
+                            placeholder="Customer Name"
+                            autoCapitalize="words"
+                            autoCorrect="off"
+                            className={`w-full h-[34px] text-xs border rounded-full pl-8 pr-3 outline-none transition bg-white font-semibold shadow-2xs ${
+                              isNameMismatch
+                                ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-100 ring-2 ring-red-100'
+                                : 'border-gray-200/90 focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100'
+                            }`}
+                          />
+                        </div>
+
+                        {activeDropdown === 'name' && nameFilteredCustomers.length > 0 && (
+                          <div className="absolute left-0 w-[260px] bottom-full mb-2 bg-white border border-rose-200 rounded-xl shadow-[0_14px_34px_rgba(24,10,14,0.2)] z-[70] max-h-48 overflow-y-auto divide-y divide-gray-100">
+                            <div className="px-3 py-1.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider bg-rose-50/80 flex items-center justify-between border-b border-rose-100 sticky top-0">
+                              <span>Matching ({nameFilteredCustomers.length})</span>
+                              <span className="text-[9px] text-[#DC0914] font-semibold">↑↓ Enter</span>
+                            </div>
+                            {nameFilteredCustomers.map((cust, idx) => {
+                              const isSelected = idx === highlightedIndex;
+                              return (
+                                <button
+                                  key={`name-${cust.name}-${idx}`}
+                                  type="button"
+                                  onClick={() => handleSelectCustomer(cust)}
+                                  onMouseEnter={() => setHighlightedIndex(idx)}
+                                  className={`w-full text-left px-3 py-2 flex items-center justify-between group transition ${
+                                    isSelected
+                                      ? 'bg-rose-50 border-l-4 border-[#DC0914] text-[#DC0914] font-bold'
+                                      : 'hover:bg-rose-50/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div
+                                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition ${
+                                        isSelected ? 'bg-[#DC0914] text-white' : 'bg-rose-50 text-[#DC0914]'
+                                      }`}
+                                    >
+                                      <User size={11} />
+                                    </div>
+                                    <span
+                                      className={`text-xs truncate ${
+                                        isSelected ? 'font-extrabold text-[#DC0914]' : 'font-bold text-gray-900'
+                                      }`}
+                                    >
+                                      {cust.name || 'No Name'}
+                                    </span>
+                                  </div>
+                                  {cust.phone ? (
+                                    <span
+                                      className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
+                                        isSelected ? 'bg-[#DC0914] text-white font-bold' : 'bg-gray-100 text-gray-600'
+                                      }`}
+                                    >
+                                      {cust.phone}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-gray-400 italic">No Phone</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {isNameMismatch && existingCustomerForPhone && (
+                      <div className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2 font-semibold animate-fadeSlideUp">
+                        <AlertCircle size={14} className="shrink-0 text-red-500 mt-0.5" />
+                        <div className="flex-1 min-w-0">
+                          <p className="leading-tight text-[10.5px]">
+                            Phone <span className="font-bold">{customerPhone}</span> belongs to{' '}
+                            <span className="font-bold underline">{existingCustomerForPhone.name}</span>.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setCustomerName(existingCustomerForPhone.name)}
+                            className="mt-1 text-[10px] text-red-700 hover:text-white bg-white hover:bg-red-600 border border-red-300 px-2 py-0.5 rounded-md font-bold transition shadow-2xs"
+                          >
+                            Use &quot;{existingCustomerForPhone.name}&quot;
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="relative">
-                      <div className="relative flex items-center">
-                        <Phone
-                          size={13}
-                          className="absolute left-2.5 text-bk-gold-dark pointer-events-none shrink-0"
-                        />
-                        <input
-                          type="tel"
-                          value={customerPhone}
-                          onChange={(e) => {
-                            const val = e.target.value.replace(/\D/g, '');
-                            setCustomerPhone(val);
-                            setActiveDropdown('phone');
-                            setHighlightedIndex(-1);
-                          }}
-                          onFocus={() => {
-                            if (customerPhone.trim() && !isFullySelectedCustomer) {
-                              setActiveDropdown('phone');
-                              setHighlightedIndex(-1);
-                            }
-                          }}
-                          onKeyDown={handleKeyDown}
-                          placeholder="Contact No"
-                          maxLength={15}
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          className={`w-full text-xs border rounded-xl pl-7 pr-2.5 py-2 outline-none transition bg-[#fffaf2] focus:bg-white font-semibold ${
-                            isNameMismatch
-                              ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200'
-                              : 'border-bk-gold/45 focus:border-bk-red focus:ring-2 focus:ring-bk-red/15'
-                          }`}
-                        />
+                  {/* Payment Mode */}
+                  <div className="pt-2 border-t border-rose-100/80 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <CreditCard size={12.5} className="text-[#DC0914] shrink-0" />
+                        <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 truncate">
+                          Payment Mode
+                        </span>
                       </div>
 
-                      {activeDropdown === 'phone' && phoneFilteredCustomers.length > 0 && (
-                        <div className="absolute left-0 w-[260px] bottom-full mb-2 bg-white border border-bk-gold/60 rounded-xl shadow-[0_14px_34px_rgba(42,27,27,0.22)] z-[70] max-h-48 overflow-y-auto divide-y divide-gray-100">
-                          <div className="px-3 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider bg-amber-50/80 flex items-center justify-between border-b border-gray-100 sticky top-0">
-                            <span>Saved ({phoneFilteredCustomers.length})</span>
-                            <span className="text-[9px] text-bk-red font-semibold">↑↓ Enter</span>
-                          </div>
-                          {phoneFilteredCustomers.map((cust, idx) => {
-                            const isSelected = idx === highlightedIndex;
-                            return (
-                              <button
-                                key={`phone-${cust.phone}-${idx}`}
-                                type="button"
-                                onClick={() => handleSelectCustomer(cust)}
-                                onMouseEnter={() => setHighlightedIndex(idx)}
-                                className={`w-full text-left px-3 py-2 flex items-center justify-between group transition ${
-                                  isSelected
-                                    ? 'bg-amber-100 border-l-4 border-bk-red text-bk-red font-bold'
-                                    : 'hover:bg-bk-cream'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div
-                                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition ${
-                                      isSelected ? 'bg-bk-red text-white' : 'bg-bk-gold/15 text-bk-gold-dark'
-                                    }`}
-                                  >
-                                    <Phone size={11} />
-                                  </div>
-                                  <span
-                                    className={`text-xs truncate ${
-                                      isSelected ? 'font-extrabold text-bk-red' : 'font-bold text-bk-charcoal'
-                                    }`}
-                                  >
-                                    {cust.phone || 'No Phone'}
-                                  </span>
-                                </div>
-                                {cust.name ? (
-                                  <span
-                                    className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
-                                      isSelected ? 'bg-bk-red text-white font-bold' : 'bg-gray-100 text-gray-600'
-                                    }`}
-                                  >
-                                    {cust.name}
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] text-gray-400 italic">No Name</span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="relative">
-                      <div className="relative flex items-center">
-                        <User
-                          size={13}
-                          className="absolute left-2.5 text-bk-gold-dark pointer-events-none shrink-0"
-                        />
-                        <input
-                          value={customerName}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            const capitalized = val.replace(/\b\w/g, (c) => c.toUpperCase());
-                            setCustomerName(capitalized);
-                            setActiveDropdown('name');
-                            setHighlightedIndex(-1);
-                          }}
-                          onFocus={() => {
-                            if (customerName.trim() && !isFullySelectedCustomer) {
-                              setActiveDropdown('name');
-                              setHighlightedIndex(-1);
-                            }
-                          }}
-                          onKeyDown={handleKeyDown}
-                          placeholder="Customer Name"
-                          autoCapitalize="words"
-                          autoCorrect="off"
-                          className={`w-full text-xs border rounded-xl pl-7 pr-2.5 py-2 outline-none transition bg-[#fffaf2] focus:bg-white font-semibold ${
-                            isNameMismatch
-                              ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200 ring-2 ring-red-100'
-                              : 'border-bk-gold/45 focus:border-bk-red focus:ring-2 focus:ring-bk-red/15'
-                          }`}
-                        />
-                      </div>
-
-                      {activeDropdown === 'name' && nameFilteredCustomers.length > 0 && (
-                        <div className="absolute right-0 w-[260px] bottom-full mb-2 bg-white border border-bk-gold/60 rounded-xl shadow-[0_14px_34px_rgba(42,27,27,0.22)] z-[70] max-h-48 overflow-y-auto divide-y divide-gray-100">
-                          <div className="px-3 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider bg-amber-50/80 flex items-center justify-between border-b border-gray-100 sticky top-0">
-                            <span>Matching ({nameFilteredCustomers.length})</span>
-                            <span className="text-[9px] text-bk-red font-semibold">↑↓ Enter</span>
-                          </div>
-                          {nameFilteredCustomers.map((cust, idx) => {
-                            const isSelected = idx === highlightedIndex;
-                            return (
-                              <button
-                                key={`name-${cust.name}-${idx}`}
-                                type="button"
-                                onClick={() => handleSelectCustomer(cust)}
-                                onMouseEnter={() => setHighlightedIndex(idx)}
-                                className={`w-full text-left px-3 py-2 flex items-center justify-between group transition ${
-                                  isSelected
-                                    ? 'bg-amber-100 border-l-4 border-bk-red text-bk-red font-bold'
-                                    : 'hover:bg-bk-cream'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div
-                                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition ${
-                                      isSelected ? 'bg-bk-red text-white' : 'bg-bk-gold/15 text-bk-gold-dark'
-                                    }`}
-                                  >
-                                    <User size={11} />
-                                  </div>
-                                  <span
-                                    className={`text-xs truncate ${
-                                      isSelected ? 'font-extrabold text-bk-red' : 'font-bold text-bk-charcoal'
-                                    }`}
-                                  >
-                                    {cust.name || 'No Name'}
-                                  </span>
-                                </div>
-                                {cust.phone ? (
-                                  <span
-                                    className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
-                                      isSelected ? 'bg-bk-red text-white font-bold' : 'bg-gray-100 text-gray-600'
-                                    }`}
-                                  >
-                                    {cust.phone}
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] text-gray-400 italic">No Phone</span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {isNameMismatch && existingCustomerForPhone && (
-                    <div className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2 font-semibold animate-fadeSlideUp">
-                      <AlertCircle size={15} className="shrink-0 text-red-500 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="leading-tight text-[11px]">
-                          Phone <span className="font-bold">{customerPhone}</span> is registered to{' '}
-                          <span className="font-bold underline">{existingCustomerForPhone.name}</span>.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setCustomerName(existingCustomerForPhone.name)}
-                          className="mt-1 text-[10.5px] text-red-700 hover:text-white bg-white hover:bg-red-600 border border-red-300 px-2 py-0.5 rounded-md font-bold transition shadow-2xs"
-                        >
-                          Use &quot;{existingCustomerForPhone.name}&quot;
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="grid grid-cols-4 gap-1.5 bg-[#fffaf2] p-1 rounded-2xl border border-bk-gold/30">
-                    {PAYMENT_MODES.map((m) => {
-                      const isActive = paymentMode === m;
-                      const isBothBtn = m === SPLIT_PAYMENT_MODE;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => handleSelectPaymentMode(m)}
-                          className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold transition-all duration-200 flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 ${
-                            isActive
-                              ? isBothBtn
-                                ? 'bg-gradient-to-r from-[#2A1B1B] to-[#4a2b2b] text-bk-gold shadow-sm ring-1 ring-bk-gold/50'
-                                : 'bg-bk-charcoal text-white shadow-sm'
-                              : 'text-bk-charcoal/70 hover:text-bk-charcoal hover:bg-white/80'
-                          }`}
-                        >
-                          {m === 'Cash' && <Banknote size={13} className="shrink-0" />}
-                          {m === 'UPI' && <Smartphone size={13} className="shrink-0" />}
-                          {m === 'Card' && <CreditCard size={13} className="shrink-0" />}
-                          {isBothBtn && (
-                            <span className="flex items-center -space-x-1 shrink-0">
-                              <Banknote size={11.5} />
-                              <Smartphone size={11.5} />
-                            </span>
-                          )}
-                          <span>{m}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {isSplitMode && (
-                    <div className="bg-gradient-to-br from-[#fffaf2] to-[#fff3df] border border-bk-gold/60 rounded-2xl p-2.5 space-y-2 shadow-inner animate-fadeSlideUp">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-bk-red animate-pulse" />
-                          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-bk-charcoal">
-                            Split Cash + UPI
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
+                      {isSplitMode ? (
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={handleQuickHalfSplit}
                             title="Split total 50/50 between Cash and UPI"
-                            className="text-[10px] font-extrabold bg-white hover:bg-bk-gold text-bk-charcoal border border-bk-gold/60 px-2 py-0.5 rounded-full transition active:scale-95 shadow-2xs"
+                            className="h-[22px] text-[10px] font-extrabold bg-[#ECFDF5] hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 px-2 rounded-full transition active:scale-95 shadow-2xs cursor-pointer"
                           >
                             50 / 50
                           </button>
@@ -959,23 +1245,76 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                               type="button"
                               onClick={handleClearSplit}
                               title="Clear split amounts"
-                              className="p-1 rounded-full bg-white hover:bg-red-50 text-gray-500 hover:text-bk-red border border-gray-200 transition active:scale-95"
+                              className="w-[22px] h-[22px] rounded-full bg-white hover:bg-rose-50 text-gray-500 hover:text-[#DC0914] border border-gray-200 flex items-center justify-center transition active:scale-95 cursor-pointer"
                             >
-                              <RotateCcw size={11} />
+                              <RotateCcw size={10.5} />
                             </button>
                           )}
                         </div>
-                      </div>
+                      ) : (
+                        <span className="h-[22px] inline-flex items-center text-[9.5px] font-extrabold bg-rose-50 text-[#DC0914] border border-rose-200/80 px-2 rounded-full">
+                          {paymentMode}
+                        </span>
+                      )}
+                    </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-800 mb-1">
-                            <Banknote size={11} className="text-emerald-600" />
-                            <span>Cash (In Hand)</span>
-                          </label>
+                    {/* 3-Column Payment Method Row (Cash, UPI, Cash + UPI) */}
+                    <div className="grid grid-cols-3 gap-1.5 items-center">
+                      {displayPaymentModes.slice(0, 3).map((m) => {
+                        const isActive = paymentMode === m;
+                        const isBothBtn = m === SPLIT_PAYMENT_MODE;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => handleSelectPaymentMode(m)}
+                            className={`h-[34px] px-2 rounded-full text-[11px] font-extrabold transition-all duration-200 flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 border cursor-pointer ${
+                              isActive
+                                ? 'bg-gradient-to-r from-[#D90B16] to-[#9E0610] text-white border-[#9E0610] shadow-[0_4px_10px_rgba(209,10,21,0.28)]'
+                                : 'bg-white text-gray-800 border-gray-200/90 hover:border-rose-300 hover:bg-rose-50/40 shadow-2xs'
+                            }`}
+                          >
+                            {m === 'Cash' && (
+                              <Banknote
+                                size={13}
+                                className={`shrink-0 ${isActive ? 'text-white' : 'text-emerald-600'}`}
+                              />
+                            )}
+                            {m === 'UPI' && (
+                              <Smartphone
+                                size={13}
+                                className={`shrink-0 ${isActive ? 'text-white' : 'text-gray-700'}`}
+                              />
+                            )}
+                            {m === 'Card' && (
+                              <CreditCard
+                                size={13}
+                                className={`shrink-0 ${isActive ? 'text-white' : 'text-indigo-600'}`}
+                              />
+                            )}
+                            {isBothBtn && (
+                              <span
+                                className={`flex items-center -space-x-1 shrink-0 ${
+                                  isActive ? 'text-amber-300' : 'text-[#DC0914]'
+                                }`}
+                              >
+                                <Banknote size={11.5} />
+                                <Smartphone size={11.5} />
+                              </span>
+                            )}
+                            <span>{m}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Expandable Split Cash + UPI Inputs */}
+                    {isSplitMode && (
+                      <div className="pt-1.5 border-t border-dashed border-rose-200/80 space-y-1.5 animate-fadeSlideUp">
+                        <div className="grid grid-cols-2 gap-1.5">
                           <div className="relative flex items-center">
-                            <span className="absolute left-2.5 text-xs font-extrabold text-bk-charcoal/60 pointer-events-none">
-                              ₹
+                            <span className="absolute left-2.5 w-4.5 h-4.5 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center pointer-events-none">
+                              <Banknote size={10} />
                             </span>
                             <input
                               ref={cashInputRef}
@@ -983,24 +1322,18 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                               inputMode="decimal"
                               value={cashAmount}
                               onChange={(e) => handleSplitAmountChange('cash', e.target.value)}
-                              placeholder="0"
+                              placeholder="Cash"
                               aria-label="Cash paid amount"
-                              className={`w-full pl-6 pr-2.5 py-1.5 text-sm font-extrabold rounded-xl border bg-white outline-none transition ${
+                              className={`w-full h-[32px] pl-8 pr-2.5 text-xs font-black tabular-nums rounded-full border bg-white outline-none transition ${
                                 splitWarning
-                                  ? 'border-red-400 focus:border-red-500 ring-2 ring-red-100 text-red-700'
-                                  : 'border-emerald-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-bk-charcoal'
+                                  ? 'border-red-400 focus:border-red-500 ring-1 ring-red-100 text-red-700'
+                                  : 'border-gray-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-gray-900'
                               }`}
                             />
                           </div>
-                        </div>
 
-                        <div>
-                          <label className="flex items-center gap-1 text-[10px] font-extrabold text-indigo-800 mb-1">
-                            <Smartphone size={11} className="text-indigo-600" />
-                            <span>UPI (Transfer)</span>
-                          </label>
                           <div className="relative flex items-center">
-                            <span className="absolute left-2.5 text-xs font-extrabold text-bk-charcoal/60 pointer-events-none">
+                            <span className="absolute left-2.5 inline-flex items-center gap-0.5 text-[11px] font-black text-blue-600 pointer-events-none">
                               ₹
                             </span>
                             <input
@@ -1008,99 +1341,101 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                               inputMode="decimal"
                               value={upiAmount}
                               onChange={(e) => handleSplitAmountChange('upi', e.target.value)}
-                              placeholder="0"
+                              placeholder="UPI"
                               aria-label="UPI transfer amount"
-                              className={`w-full pl-6 pr-2.5 py-1.5 text-sm font-extrabold rounded-xl border bg-white outline-none transition ${
+                              className={`w-full h-[32px] pl-6 pr-2.5 text-xs font-black tabular-nums rounded-full border bg-white outline-none transition ${
                                 splitWarning
-                                  ? 'border-red-400 focus:border-red-500 ring-2 ring-red-100 text-red-700'
-                                  : 'border-indigo-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 text-bk-charcoal'
+                                  ? 'border-red-400 focus:border-red-500 ring-1 ring-red-100 text-red-700'
+                                  : 'border-blue-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 text-gray-900'
                               }`}
                             />
                           </div>
                         </div>
-                      </div>
 
-                      {splitWarning ? (
-                        <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 animate-fadeSlideUp">
-                          <AlertCircle size={13} className="shrink-0 text-red-600" />
-                          <span>{splitWarning}</span>
-                        </div>
-                      ) : cashAmount === '' && upiAmount === '' ? (
-                        <div className="flex items-center justify-between text-[10.5px] font-semibold text-bk-charcoal/65 bg-white/80 border border-bk-gold/30 rounded-lg px-2.5 py-1.5">
-                          <span>Type Cash or UPI — other auto-calculates</span>
-                          <span className="font-extrabold text-bk-red">Max ₹{formatShortAmount(cartTotal)}</span>
-                        </div>
-                      ) : requiresBothPositive && (parsedCash === 0 || parsedUpi === 0) ? (
-                        <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-amber-800 bg-amber-100/70 border border-amber-300 rounded-lg px-2.5 py-1.5">
-                          <AlertCircle size={13} className="shrink-0 text-amber-700" />
-                          <span>Enter &gt; ₹0 in both Cash &amp; UPI (or choose single mode)</span>
-                        </div>
-                      ) : splitSumMatches ? (
-                        <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                          <span className="flex items-center gap-1">
-                            <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                            Cash ₹{formatShortAmount(parsedCash)} + UPI ₹{formatShortAmount(parsedUpi)}
-                          </span>
-                          <span className="text-emerald-700">= ₹{formatShortAmount(cartTotal)}</span>
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
+                        {splitWarning ? (
+                          <div className="h-[28px] flex items-center gap-1 text-[10px] font-extrabold text-red-700 bg-red-50 border border-red-200 rounded-full px-2.5 truncate animate-fadeSlideUp">
+                            <AlertCircle size={11} className="shrink-0 text-red-600" />
+                            <span className="truncate">{splitWarning}</span>
+                          </div>
+                        ) : cashAmount === '' && upiAmount === '' ? (
+                          <div className="h-[28px] flex items-center justify-between text-[10px] font-semibold text-gray-600 bg-rose-50/70 border border-rose-200/70 rounded-full px-2.5">
+                            <span>Auto-splits</span>
+                            <span className="font-extrabold text-[#DC0914] tabular-nums">
+                              Max ₹{formatShortAmount(cartTotal)}
+                            </span>
+                          </div>
+                        ) : requiresBothPositive && (parsedCash === 0 || parsedUpi === 0) ? (
+                          <div className="h-[28px] flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-300 rounded-full px-2.5 truncate">
+                            <AlertCircle size={11} className="shrink-0 text-amber-700" />
+                            <span className="truncate">Enter &gt; ₹0 in both</span>
+                          </div>
+                        ) : splitSumMatches ? (
+                          <div className="h-[28px] flex items-center justify-between text-[10.5px] font-extrabold text-emerald-700 bg-[#ECFDF5] border border-[#A7F3D0] rounded-full px-2.5">
+                            <span className="flex items-center gap-1 truncate">
+                              <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
+                              <span className="truncate">
+                                ₹{formatShortAmount(parsedCash)} + ₹{formatShortAmount(parsedUpi)}
+                              </span>
+                            </span>
+                            <span className="text-emerald-700 tabular-nums shrink-0">
+                              = ₹{formatShortAmount(cartTotal)}
+                            </span>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#fffaf2] border border-bk-gold/35 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Tag size={12} className="text-bk-red shrink-0" />
-                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-bk-charcoal/75">
-                        Discount
-                      </span>
-                      {hasDiscount && (
-                        <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 rounded-full whitespace-nowrap">
-                          -₹{formatShortAmount(discountSummary.amount)} off
+                {/* ── Right Column: Discount Card + Total Summary Card ── */}
+                <div className="min-w-0 flex flex-col gap-2.5">
+                  <div className="min-w-0 rounded-2xl bg-white/95 border border-rose-100/90 p-2.5 shadow-[0_2px_10px_rgba(17,24,39,0.04)] flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Tag size={12.5} className="text-[#DC0914] shrink-0" />
+                        <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 truncate">
+                          Discount
                         </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <div className="inline-flex rounded-lg bg-white border border-bk-gold/40 p-0.5">
-                        {(
-                          [
-                            { id: 'amount', label: '₹ Flat' },
-                            { id: 'percent', label: '% Off' },
-                          ] as const
-                        ).map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => handleSwitchDiscountMode(m.id)}
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
-                              discountMode === m.id
-                                ? 'bg-bk-charcoal text-bk-gold shadow-2xs'
-                                : 'text-bk-charcoal/65 hover:text-bk-charcoal'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
                       </div>
-                      {discountRaw !== '' && (
-                        <button
-                          type="button"
-                          onClick={() => setDiscountDraft({ type: discountMode, value: '' })}
-                          title="Clear discount"
-                          className="p-1 rounded-md bg-white hover:bg-red-50 text-gray-400 hover:text-bk-red border border-gray-200 transition cursor-pointer"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative w-24 shrink-0">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-bk-charcoal/60 pointer-events-none">
-                        {discountMode === 'percent' ? <Percent size={11} /> : '₹'}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div className="inline-flex rounded-full bg-gray-100 border border-gray-200/90 p-0.5">
+                          {(
+                            [
+                              { id: 'amount', label: '₹ Flat' },
+                              { id: 'percent', label: '% Off' },
+                            ] as const
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => handleSwitchDiscountMode(m.id)}
+                              className={`h-[20px] px-2 rounded-full text-[10px] font-extrabold transition cursor-pointer inline-flex items-center ${
+                                discountMode === m.id
+                                  ? 'bg-gradient-to-r from-[#E10914] to-[#B90611] text-white shadow-2xs'
+                                  : 'text-gray-600 hover:text-gray-900'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                        {discountRaw !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => setDiscountDraft({ type: discountMode, value: '' })}
+                            title="Clear discount"
+                            className="w-[22px] h-[22px] rounded-full bg-white hover:bg-rose-50 text-gray-400 hover:text-[#DC0914] border border-gray-200 flex items-center justify-center transition cursor-pointer"
+                          >
+                            <X size={10.5} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="relative w-full">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-gray-400 pointer-events-none">
+                        {discountMode === 'percent' ? <Percent size={11.5} /> : '₹'}
                       </span>
                       <input
                         type="text"
@@ -1109,15 +1444,15 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                         onChange={(e) => handleDiscountValueChange(e.target.value)}
                         placeholder="0"
                         aria-label="Order discount value"
-                        className={`w-full pl-6 pr-2 py-1.5 text-xs font-extrabold rounded-xl border bg-white outline-none transition ${
+                        className={`w-full h-[34px] pl-7 pr-3 text-xs font-extrabold rounded-full border bg-gray-50/70 focus:bg-white outline-none transition tabular-nums ${
                           hasDiscount
-                            ? 'border-emerald-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-emerald-800'
-                            : 'border-bk-gold/45 focus:border-bk-red focus:ring-2 focus:ring-bk-red/10 text-bk-charcoal'
+                            ? 'border-rose-300 focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 text-gray-900'
+                            : 'border-gray-200/90 focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 text-gray-900'
                         }`}
                       />
                     </div>
 
-                    <div className="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    <div className="grid grid-cols-4 gap-1.5">
                       {(discountMode === 'percent' ? [5, 10, 15, 20] : [10, 20, 50, 100]).map(
                         (preset) => {
                           const isDisabled = discountMode === 'amount' && preset > cartSubtotal;
@@ -1128,10 +1463,10 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                               type="button"
                               disabled={isDisabled}
                               onClick={() => handleQuickDiscountSelect(preset)}
-                              className={`flex-1 min-w-[38px] py-1.5 px-1 rounded-xl text-[10.5px] font-extrabold border transition whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                              className={`h-[30px] px-1 rounded-full text-[10.5px] font-extrabold border transition whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                                 isSelected
-                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                                  : 'bg-white hover:bg-amber-50 text-bk-charcoal/80 border-bk-gold/40'
+                                  ? 'bg-gradient-to-r from-[#E10914] to-[#C80815] text-white border-[#C80815] shadow-[0_3px_8px_rgba(220,9,20,0.28)]'
+                                  : 'bg-white hover:bg-rose-50 text-gray-800 border-gray-200/90'
                               }`}
                             >
                               {discountMode === 'percent' ? `${preset}%` : `₹${preset}`}
@@ -1141,52 +1476,71 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                       )}
                     </div>
                   </div>
-                </div>
 
-                <div className="rounded-2xl bg-gradient-to-r from-[#fff8ec] via-[#fffcf5] to-[#fff4df] border border-bk-gold/45 px-3.5 py-2.5 space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-bk-charcoal/65 font-semibold">
-                    <span>Subtotal ({cartCount} {cartCount === 1 ? 'item' : 'items'})</span>
-                    <span className="tabular-nums font-bold text-bk-charcoal">
-                      ₹{formatShortAmount(cartSubtotal)}
-                    </span>
-                  </div>
-                  {hasDiscount && (
-                    <div className="flex items-center justify-between text-[11px] text-emerald-700 font-extrabold animate-fadeSlideUp">
-                      <span>
-                        Discount
-                        {discountMode === 'percent' && discountSummary.rate > 0
-                          ? ` (${formatShortAmount(discountSummary.rate)}%)`
-                          : ''}
-                      </span>
-                      <span className="tabular-nums">-₹{formatShortAmount(discountSummary.amount)}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between pt-1 border-t border-dashed border-bk-gold/50">
-                    <span className="text-sm font-black text-bk-charcoal tracking-tight">Total Amount</span>
-                    <span className="text-xl font-black text-bk-red tabular-nums tracking-tight">
-                      ₹{formatShortAmount(cartTotal)}
-                    </span>
-                  </div>
+                  <div className="flex-1 min-h-0">{subtotalSummaryCard}</div>
                 </div>
+              </div>
+
+              {/* Bottom Row: Card tucked seamlessly inside left card tab with concave corner curve + Proceed to Bill */}
+              <div className="relative z-20 grid grid-cols-[120px_1fr] sm:grid-cols-[136px_1fr] gap-2 items-center">
+                <div className="bg-white/95 border-x border-b border-rose-100/90 rounded-b-2xl px-2.5 pb-2.5 pt-[9px] -mt-[2px] relative z-20">
+                  {/* Smooth concave fillet connecting Card tab to bottom of Payment Mode card */}
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 16 16"
+                    className="pointer-events-none select-none absolute -right-4 top-0 w-4 h-4"
+                  >
+                    <path d="M0,0 L16,0 A16,16 0 0,0 0,16 Z" fill="#FFFFFF" fillOpacity="0.95" />
+                    <path
+                      d="M16,0.5 A15.5,15.5 0 0,0 0.5,16"
+                      fill="none"
+                      stroke="#FFE4E8"
+                      strokeWidth="1"
+                    />
+                  </svg>
+                  {(() => {
+                    const m = displayPaymentModes[3];
+                    const isActive = paymentMode === m;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPaymentMode(m)}
+                        className={`w-full h-[34px] px-2.5 rounded-full text-[11px] font-extrabold transition-all duration-200 flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 border cursor-pointer ${
+                          isActive
+                            ? 'bg-gradient-to-r from-[#D90B16] to-[#9E0610] text-white border-[#9E0610] shadow-[0_4px_10px_rgba(209,10,21,0.28)]'
+                            : 'bg-white text-gray-800 border-gray-200/90 hover:border-rose-300 hover:bg-rose-50/40 shadow-2xs'
+                        }`}
+                      >
+                        <CreditCard
+                          size={13}
+                          className={`shrink-0 ${isActive ? 'text-white' : 'text-indigo-600'}`}
+                        />
+                        <span>{m}</span>
+                      </button>
+                    );
+                  })()}
+                </div>
+                <div className="pt-1.5">{renderProceedButton(true)}</div>
+              </div>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowCheckoutDetails(true)}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#fffaf2] hover:bg-[#fff4df] border border-bk-gold/40 transition text-left animate-fadeSlideUp cursor-pointer"
+                className="relative z-10 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white hover:bg-rose-50/60 border border-rose-200/80 transition text-left animate-fadeSlideUp cursor-pointer shadow-2xs"
                 title="Click to expand customer & payment options"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-extrabold text-bk-charcoal truncate">
+                  <span className="text-xs font-extrabold text-gray-900 truncate">
                     {customerName || customerPhone || 'Walk-in'}
                   </span>
-                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-white border border-bk-gold/45 text-bk-charcoal/80 shrink-0">
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[#DC0914] shrink-0">
                     {isSplitMode && splitSumMatches
                       ? `Cash ₹${formatShortAmount(parsedCash)} + UPI ₹${formatShortAmount(parsedUpi)}`
                       : paymentMode}
                   </span>
                   {hasDiscount && (
-                    <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded-full shrink-0">
+                    <span className="text-[10px] font-extrabold text-emerald-700 bg-[#ECFDF5] border border-emerald-200 px-1.5 py-0.5 rounded-full shrink-0">
                       -₹{formatShortAmount(discountSummary.amount)}
                     </span>
                   )}
@@ -1196,35 +1550,15 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                     </span>
                   )}
                 </div>
-                <span className="text-xs font-black text-bk-red tabular-nums shrink-0">
+                <span className="text-xs font-black text-[#DC0914] tabular-nums shrink-0">
                   Total ₹{formatShortAmount(cartTotal)}
                 </span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleProceed}
-              disabled={isNameMismatch || !isSplitValid}
-              className={`group w-full text-white font-extrabold py-3.5 px-4 rounded-2xl transition-all duration-300 active:scale-[0.98] flex items-center justify-between ${
-                isNameMismatch || !isSplitValid
-                  ? 'bg-gray-400 cursor-not-allowed opacity-70'
-                  : editingOrder
-                  ? 'btn-sheen bg-gradient-to-r from-amber-600 to-amber-700 hover:shadow-[0_10px_22px_rgba(217,119,6,0.34)] hover:-translate-y-0.5'
-                  : 'btn-sheen bg-gradient-to-r from-[#E4212B] via-[#d71923] to-[#B8151E] shadow-[0_8px_20px_rgba(228,33,43,0.32)] hover:shadow-[0_12px_26px_rgba(228,33,43,0.42)] hover:-translate-y-0.5'
-              }`}
-            >
-              <span className="bg-white/20 text-white text-xs font-black px-2.5 py-1 rounded-lg backdrop-blur-xs tabular-nums">
-                ₹{cartTotal}
-              </span>
-              <span className="text-sm tracking-wide">
-                {editingOrder ? `Update & Save (${formatDisplayInvoiceNo(editingOrder.invoiceNo)})` : 'Proceed to Bill'}
-              </span>
-              <ArrowRight
-                size={18}
-                className="transition-transform duration-300 group-hover:translate-x-1"
-              />
-            </button>
+            {!showCheckoutDetails && (
+              <div className="relative z-10">{renderProceedButton(false)}</div>
+            )}
           </div>
         )}
       </aside>

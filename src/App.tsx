@@ -75,16 +75,13 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
           )}
 
           {activeView === 'billing' && (
-            <>
-              <ItemsGrid
-                activeCategory={activeCategory}
-                setActiveCategory={setActiveCategory}
-                onToggleSidebar={handleToggleSidebar}
-                collapsed={collapsed}
-                onViewOrder={setInvoiceOrder}
-              />
-              <CartPanel onGenerateInvoice={handleGenerateInvoice} />
-            </>
+            <ItemsGrid
+              activeCategory={activeCategory}
+              setActiveCategory={setActiveCategory}
+              onToggleSidebar={handleToggleSidebar}
+              collapsed={collapsed}
+              onViewOrder={setInvoiceOrder}
+            />
           )}
 
           {activeView === 'orders' && (
@@ -125,6 +122,8 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
             />
           )}
         </div>
+
+        {activeView === 'billing' && <CartPanel onGenerateInvoice={handleGenerateInvoice} />}
       </div>
 
       {invoiceOrder && (
