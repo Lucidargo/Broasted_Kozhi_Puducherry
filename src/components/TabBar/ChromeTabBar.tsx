@@ -95,7 +95,7 @@ export default function ChromeTabBar({
   onNewTab,
   onReorderTabs,
 }: ChromeTabBarProps) {
-  const { cartCount, heldBills } = useBilling();
+  const { cartCount, heldBills, tabCartCounts } = useBilling();
   const reorderGroupRef = useRef<HTMLDivElement | null>(null);
 
   return (
@@ -120,9 +120,11 @@ export default function ChromeTabBar({
             const title = subMeta ? subMeta.label : baseMeta.label;
             const canClose = tabs.length > 1;
 
+            const tabCartCount =
+              tab.id === activeTabId ? cartCount : (tabCartCounts[tab.id] || 0);
             const badge =
-              tab.view === 'billing' && cartCount > 0
-                ? cartCount
+              tab.view === 'billing' && tabCartCount > 0
+                ? tabCartCount
                 : tab.view === 'table-orders' && heldBills.length > 0
                   ? heldBills.length
                   : null;

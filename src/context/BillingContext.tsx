@@ -36,6 +36,7 @@ import type {
   StaffRoleOption,
   StaffShiftOption,
   StoreSettings,
+  TabBillDraft,
 } from '../types/billing';
 
 const ORDERS_KEY = 'bk_orders_v1';
@@ -399,6 +400,12 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const heldBillsRef = useRef<HeldTableBill[]>(heldBills);
   const tablesRef = useRef<DiningTable[]>(tables);
   const ordersRef = useRef<Order[]>(orders);
+  const splitDraftRef = useRef<SplitDraft>(splitDraft);
+  const isCartOpenRef = useRef<boolean>(isCartOpen);
+  const activeBillingTabIdRef = useRef<string>('tab-initial');
+  const [activeBillingTabId, setActiveBillingTabId] = useState<string>('tab-initial');
+  const tabDraftsRef = useRef<Record<string, TabBillDraft>>({});
+  const [tabCartCounts, setTabCartCounts] = useState<Record<string, number>>({});
   const dineInMetaRef = useRef({
     orderType,
     customerName,
@@ -415,6 +422,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     heldBillsRef.current = heldBills;
     tablesRef.current = tables;
     ordersRef.current = orders;
+    splitDraftRef.current = splitDraft;
+    isCartOpenRef.current = isCartOpen;
     dineInMetaRef.current = {
       orderType,
       customerName,
@@ -430,6 +439,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     heldBills,
     tables,
     orders,
+    splitDraft,
+    isCartOpen,
     orderType,
     customerName,
     customerPhone,
@@ -439,6 +450,97 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     discountDraft,
     paymentMode,
   ]);
+
+  const switchBillingTab = useCallback((nextTabId: string) => {
+    const prevTabId = activeBillingTabIdRef.current;
+    if (!nextTabId || prevTabId === nextTabId) return;
+
+    const prevCart = cartRef.current;
+    const prevMeta = dineInMetaRef.current;
+    tabDraftsRef.current[prevTabId] = {
+      cart: prevCart.map((c) => ({ ...c })),
+      customerName: prevMeta.customerName,
+      customerPhone: prevMeta.customerPhone,
+      paymentMode: prevMeta.paymentMode,
+      splitDraft: { ...splitDraftRef.current },
+      discountDraft: { ...prevMeta.discountDraft },
+      editingOrder: prevMeta.editingOrder,
+      orderType: prevMeta.orderType,
+      selectedTableId: prevMeta.selectedTableId,
+      activeTokenNo: prevMeta.activeTokenNo,
+      isCartOpen: isCartOpenRef.current,
+    };
+
+    const defaultOrderType: OrderType = (() => {
+      try {
+        return localStorage.getItem(ORDER_TYPE_KEY) === 'take-away' ? 'take-away' : 'dine-in';
+      } catch {
+        return 'dine-in';
+      }
+    })();
+
+    const nextDraft: TabBillDraft = tabDraftsRef.current[nextTabId] || {
+      cart: [],
+      customerName: '',
+      customerPhone: '',
+      paymentMode: 'Cash',
+      splitDraft: { source: null, value: '' },
+      discountDraft: { type: 'amount', value: '' },
+      editingOrder: null,
+      orderType: defaultOrderType,
+      selectedTableId: null,
+      activeTokenNo: null,
+      isCartOpen: false,
+    };
+
+    const nextCart = nextDraft.cart.map((c) => ({ ...c }));
+    activeBillingTabIdRef.current = nextTabId;
+    cartRef.current = nextCart;
+    splitDraftRef.current = { ...nextDraft.splitDraft };
+    isCartOpenRef.current = nextDraft.isCartOpen;
+    dineInMetaRef.current = {
+      orderType: nextDraft.orderType,
+      customerName: nextDraft.customerName,
+      customerPhone: nextDraft.customerPhone,
+      selectedTableId: nextDraft.selectedTableId,
+      activeTokenNo: nextDraft.activeTokenNo,
+      editingOrder: nextDraft.editingOrder,
+      discountDraft: { ...nextDraft.discountDraft },
+      paymentMode: nextDraft.paymentMode,
+    };
+
+    setActiveBillingTabId(nextTabId);
+    setCart(nextCart);
+    setCustomerNameState(nextDraft.customerName);
+    setCustomerPhoneState(nextDraft.customerPhone);
+    setPaymentMode(nextDraft.paymentMode);
+    setSplitDraft({ ...nextDraft.splitDraft });
+    setDiscountDraft({ ...nextDraft.discountDraft });
+    setEditingOrder(nextDraft.editingOrder);
+    setOrderTypeState(nextDraft.orderType);
+    setSelectedTableIdState(nextDraft.selectedTableId);
+    setActiveTokenNo(nextDraft.activeTokenNo);
+    setIsCartOpen(nextDraft.isCartOpen);
+    setPendingModeSwitch(null);
+
+    const prevQty = prevCart.reduce((s, c) => s + (Number(c.qty) || 0), 0);
+    const nextQty = nextCart.reduce((s, c) => s + (Number(c.qty) || 0), 0);
+    setTabCartCounts((prevCounts) => ({
+      ...prevCounts,
+      [prevTabId]: prevQty,
+      [nextTabId]: nextQty,
+    }));
+  }, []);
+
+  const removeBillingTabDraft = useCallback((tabId: string) => {
+    delete tabDraftsRef.current[tabId];
+    setTabCartCounts((prev) => {
+      if (!(tabId in prev)) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+  }, []);
 
   const setSelectedTableId: Dispatch<SetStateAction<string | null>> = useCallback((nextOrUpdater) => {
     setSelectedTableIdState((prev) => {
@@ -867,7 +969,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.7',
+      version: '1.0.8',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -2016,6 +2118,10 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     resetZoom,
     setZoomLevel,
     zoomHudVisible,
+    tabCartCounts,
+    activeBillingTabId,
+    switchBillingTab,
+    removeBillingTabDraft,
   };
 
   return <BillingContext.Provider value={value}>{children}</BillingContext.Provider>;

@@ -19,6 +19,20 @@ export interface AppTab {
   category: string;
 }
 
+export interface TabBillDraft {
+  cart: CartItem[];
+  customerName: string;
+  customerPhone: string;
+  paymentMode: string;
+  splitDraft: SplitDraft;
+  discountDraft: DiscountDraft;
+  editingOrder: Order | null;
+  orderType: OrderType;
+  selectedTableId: string | null;
+  activeTokenNo: number | null;
+  isCartOpen: boolean;
+}
+
 export type TableOrderSection =
   | 'dine-in'
   | 'takeaway-parcel'
@@ -357,4 +371,8 @@ export interface BillingContextValue {
   resetZoom: (showToast?: boolean) => void;
   setZoomLevel: (nextZoom: number, showToast?: boolean) => void;
   zoomHudVisible: boolean;
+  tabCartCounts: Record<string, number>;
+  activeBillingTabId: string;
+  switchBillingTab: (nextTabId: string) => void;
+  removeBillingTabDraft: (tabId: string) => void;
 }

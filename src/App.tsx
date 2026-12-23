@@ -45,7 +45,7 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
   const [activeTabId, setActiveTabId] = useState<string>('tab-initial');
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
-  const { finalizeOrder, clearCart } = useBilling();
+  const { finalizeOrder, clearCart, switchBillingTab, removeBillingTabDraft } = useBilling();
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
@@ -79,6 +79,14 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
     [updateActiveTab]
   );
 
+  const selectTab = useCallback(
+    (tabId: string) => {
+      switchBillingTab(tabId);
+      setActiveTabId(tabId);
+    },
+    [switchBillingTab]
+  );
+
   const openNewTab = useCallback(
     (view: ViewId = 'new-tab', tableSection?: TableOrderSection) => {
       const id = createTabId();
@@ -88,27 +96,30 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
         tableSection: tableSection || activeTab.tableSection || 'dine-in',
         category: activeTab.category || CATEGORIES[0].id,
       };
+      switchBillingTab(id);
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(id);
     },
-    [activeTab.category, activeTab.tableSection]
+    [activeTab.category, activeTab.tableSection, switchBillingTab]
   );
 
   const closeTab = useCallback(
     (tabId: string) => {
-      setTabs((prev) => {
-        if (prev.length <= 1) return prev;
-        const idx = prev.findIndex((t) => t.id === tabId);
-        if (idx === -1) return prev;
-        const nextTabs = prev.filter((t) => t.id !== tabId);
-        if (tabId === activeTab.id) {
-          const fallback = nextTabs[Math.max(0, idx - 1)] || nextTabs[0];
-          if (fallback) setActiveTabId(fallback.id);
+      if (tabs.length <= 1) return;
+      const idx = tabs.findIndex((t) => t.id === tabId);
+      if (idx === -1) return;
+      const nextTabs = tabs.filter((t) => t.id !== tabId);
+      if (tabId === activeTab.id) {
+        const fallback = nextTabs[Math.max(0, idx - 1)] || nextTabs[0];
+        if (fallback) {
+          switchBillingTab(fallback.id);
+          setActiveTabId(fallback.id);
         }
-        return nextTabs;
-      });
+      }
+      removeBillingTabDraft(tabId);
+      setTabs(nextTabs);
     },
-    [activeTab.id]
+    [activeTab.id, removeBillingTabDraft, switchBillingTab, tabs]
   );
 
   useEffect(() => {
@@ -145,21 +156,21 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
         const currIdx = tabs.findIndex((t) => t.id === activeTab.id);
         const delta = e.shiftKey ? -1 : 1;
         const nextIdx = (currIdx + delta + tabs.length) % tabs.length;
-        setActiveTabId(tabs[nextIdx].id);
+        selectTab(tabs[nextIdx].id);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key)) {
         const index = Number(e.key) - 1;
         if (tabs[index]) {
           e.preventDefault();
-          setActiveTabId(tabs[index].id);
+          selectTab(tabs[index].id);
         }
       }
     };
 
     window.addEventListener('keydown', handleTabKeys);
     return () => window.removeEventListener('keydown', handleTabKeys);
-  }, [activeTab.id, closeTab, openNewTab, tabs]);
+  }, [activeTab.id, closeTab, openNewTab, selectTab, tabs]);
 
   const handleGenerateInvoice = (meta: FinalizeOrderMeta) => {
     const order = finalizeOrder(meta);
@@ -191,7 +202,7 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
           <ChromeTabBar
             tabs={tabs}
             activeTabId={activeTab.id}
-            onSelectTab={setActiveTabId}
+            onSelectTab={selectTab}
             onCloseTab={closeTab}
             onNewTab={() => openNewTab('new-tab')}
             onReorderTabs={setTabs}
