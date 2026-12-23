@@ -543,7 +543,7 @@ export default function InsightsPage({ onViewOrder, onToggleSidebar }: InsightsP
         </div>
       )}
 
-      <div className="flex-1 p-3 sm:p-6 space-y-5 max-w-screen-2xl w-full mx-auto">
+      <div className="flex-1 p-3 sm:p-5 md:p-6 space-y-4 sm:space-y-5 w-full">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl px-4 py-3.5 border border-bk-gold/25 border-l-4 border-l-bk-gold shadow-sm flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
             <div className="flex items-center justify-between gap-2">

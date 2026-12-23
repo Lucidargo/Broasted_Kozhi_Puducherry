@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   TrendingUp,
   Store,
@@ -24,11 +25,16 @@ import {
   Cookie,
   LogOut,
   X,
+  LayoutGrid,
+  Armchair,
+  Package,
+  Clock,
+  Plus,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
 import logo2 from '../../assets/Logo/Logo_2.png';
-import type { ViewId } from '../../types/billing';
+import type { TableOrderSection, ViewId } from '../../types/billing';
 
 const CATEGORY_ICONS: Record<string, ReactNode> = {
   'bk-starters': <Flame size={14} className="shrink-0" />,
@@ -55,6 +61,9 @@ interface SidebarProps {
   setActiveView: (view: ViewId) => void;
   activeCategory: string;
   setActiveCategory: (catId: string) => void;
+  activeTableSection?: TableOrderSection;
+  setActiveTableSection?: (section: TableOrderSection) => void;
+  onOpenInNewTab?: (view: ViewId, tableSection?: TableOrderSection) => void;
   onLogout?: () => void;
 }
 
@@ -72,10 +81,14 @@ export default function Sidebar({
   setActiveView,
   activeCategory,
   setActiveCategory,
+  activeTableSection = 'dine-in',
+  setActiveTableSection,
+  onOpenInNewTab,
   onLogout,
 }: SidebarProps) {
-  const { categories, currentUser } = useBilling();
+  const { categories, currentUser, tables, heldBills, parcelConfig, zoomLevel } = useBilling();
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
+  const [tableDropdownExpanded, setTableDropdownExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [showConfirmLogout, setShowConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -88,12 +101,18 @@ export default function Sidebar({
   const syncIndicator = useCallback(() => {
     const container = navListRef.current;
     const activeEl = navItemRefs.current[activeView];
-    if (!container || !activeEl) return;
+    if (!container || !activeEl) {
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
 
-    const cRect = container.getBoundingClientRect();
-    const aRect = activeEl.getBoundingClientRect();
-    const top = aRect.top - cRect.top + container.scrollTop;
-    const height = aRect.height;
+    let top = 0;
+    let el: HTMLElement | null = activeEl;
+    while (el && el !== container) {
+      top += el.offsetTop;
+      el = el.offsetParent as HTMLElement | null;
+    }
+    const height = activeEl.offsetHeight;
 
     setIndicator((prev) => {
       if (
@@ -125,7 +144,7 @@ export default function Sidebar({
       clearTimeout(timer);
       if (observer) observer.disconnect();
     };
-  }, [activeView, collapsed, categoriesExpanded, isMobile, syncIndicator]);
+  }, [activeView, collapsed, categoriesExpanded, tableDropdownExpanded, isMobile, zoomLevel, syncIndicator]);
 
   const syncCatIndicator = useCallback(() => {
     if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
@@ -163,10 +182,8 @@ export default function Sidebar({
     const raf = requestAnimationFrame(syncCatIndicator);
     const timer = setTimeout(syncCatIndicator, 180);
 
-    const cRect = container.getBoundingClientRect();
-    const bRect = activeBtn.getBoundingClientRect();
     const targetTop =
-      bRect.top - cRect.top + container.scrollTop + bRect.height / 2 - cRect.height / 2;
+      activeBtn.offsetTop + activeBtn.offsetHeight / 2 - container.clientHeight / 2;
     container.scrollTo({
       top: Math.max(0, targetTop),
       behavior: 'smooth',
@@ -208,6 +225,7 @@ export default function Sidebar({
   const NAV_ITEMS: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard (Analytics)', icon: TrendingUp },
     { id: 'billing', label: 'Billing & POS', icon: Store, hasSub: true },
+    { id: 'table-orders', label: 'Table & Order Management', icon: LayoutGrid, hasSub: true },
     { id: 'orders', label: 'Live Orders', icon: ShoppingBag },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'menu', label: 'Menu & Inventory', icon: UtensilsCrossed },
@@ -215,15 +233,66 @@ export default function Sidebar({
     { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
   ];
 
+  const TABLE_SUB_ITEMS: {
+    id: TableOrderSection;
+    label: string;
+    icon: LucideIcon;
+    badge?: string;
+    badgeHighlight?: boolean;
+  }[] = [
+    {
+      id: 'dine-in',
+      label: 'Dine in',
+      icon: Armchair,
+      badge: heldBills.length > 0 ? `${heldBills.length} live` : `${tables.length}`,
+      badgeHighlight: heldBills.length > 0,
+    },
+    {
+      id: 'takeaway-parcel',
+      label: 'Takeaway Parcel',
+      icon: Package,
+      badge: parcelConfig.enabled
+        ? `₹${parcelConfig.singleItemCharge}/${parcelConfig.multiItemCharge}`
+        : 'Off',
+    },
+    {
+      id: 'table-management',
+      label: 'Table Management',
+      icon: LayoutGrid,
+      badge: `${tables.length}`,
+    },
+    {
+      id: 'active-orders',
+      label: 'Active Orders',
+      icon: Clock,
+      badge: heldBills.length > 0 ? `${heldBills.length}` : undefined,
+      badgeHighlight: heldBills.length > 0,
+    },
+  ];
+
   const handleNavClick = (id: ViewId) => {
-    setActiveView(id);
-    if (id === 'billing') {
-      setCategoriesExpanded(true);
+    if (id === 'table-orders' && activeView === 'table-orders') {
+      setTableDropdownExpanded((v) => !v);
+    } else {
+      setActiveView(id);
+      if (id === 'billing') {
+        setCategoriesExpanded(true);
+      }
+      setTableDropdownExpanded(id === 'table-orders');
     }
     const itemEl = navItemRefs.current[id];
     if (itemEl) {
       itemEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+    if (id !== 'table-orders' && (isMobile || window.innerWidth < 768)) {
+      onToggle?.();
+    }
+  };
+
+  const handleTableSectionClick = (section: TableOrderSection) => {
+    setActiveTableSection?.(section);
+    setActiveView('table-orders');
+    setTableDropdownExpanded(true);
     if (isMobile || window.innerWidth < 768) {
       onToggle?.();
     }
@@ -326,6 +395,8 @@ export default function Sidebar({
             const IconComponent = item.icon;
             const isActive = activeView === item.id;
             const showSub = showTextLabels && item.id === 'billing' && isActive && categoriesExpanded;
+            const showTableSub =
+              showTextLabels && item.id === 'table-orders' && isActive && tableDropdownExpanded;
 
             return (
               <div key={item.id} className="relative z-10">
@@ -333,7 +404,7 @@ export default function Sidebar({
                   ref={(el) => {
                     navItemRefs.current[item.id] = el;
                   }}
-                  className={`w-full flex items-center transition-colors duration-200 border-l-[4px] border-transparent ${
+                  className={`group w-full flex items-center transition-colors duration-200 border-l-[4px] border-transparent ${
                     isActive
                       ? 'text-white font-semibold'
                       : 'text-[#b8b8b8] hover:text-white hover:bg-[#202020]'
@@ -341,9 +412,21 @@ export default function Sidebar({
                 >
                   <button
                     type="button"
-                    onClick={() => handleNavClick(item.id)}
+                    onClick={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && onOpenInNewTab) {
+                        onOpenInNewTab(item.id);
+                        return;
+                      }
+                      handleNavClick(item.id);
+                    }}
+                    onAuxClick={(e) => {
+                      if (e.button === 1 && onOpenInNewTab) {
+                        e.preventDefault();
+                        onOpenInNewTab(item.id);
+                      }
+                    }}
                     title={item.label}
-                    className={`flex-1 min-w-0 flex items-center gap-3 py-3 text-sm font-medium text-left cursor-pointer ${
+                    className={`relative flex-1 min-w-0 flex items-center gap-3 py-3 text-sm font-medium text-left cursor-pointer ${
                       !showTextLabels ? 'justify-center px-0' : 'px-4'
                     }`}
                   >
@@ -357,22 +440,150 @@ export default function Sidebar({
                     {showTextLabels && (
                       <span className="truncate flex-1 text-left">{item.label}</span>
                     )}
+
+                    {!showTextLabels && item.id === 'table-orders' && heldBills.length > 0 && (
+                      <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                    )}
+
+                    {showTextLabels && item.id === 'table-orders' && heldBills.length > 0 && !tableDropdownExpanded && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-black">
+                        {heldBills.length}
+                      </span>
+                    )}
                   </button>
+
+                  {showTextLabels && onOpenInNewTab && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenInNewTab(item.id);
+                      }}
+                      title={`Open ${item.label} in new tab`}
+                      aria-label={`Open ${item.label} in new tab`}
+                      className={`hidden group-hover:inline-flex p-1.5 rounded-md text-gray-400 hover:text-bk-gold hover:bg-[#2c2c2c] transition-all shrink-0 cursor-pointer ${
+                        !(item.hasSub && isActive) ? 'mr-2' : 'mr-0.5'
+                      }`}
+                    >
+                      <Plus size={13} strokeWidth={2.5} />
+                    </button>
+                  )}
 
                   {showTextLabels && item.hasSub && isActive && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setCategoriesExpanded((v) => !v);
+                        if (item.id === 'billing') {
+                          setCategoriesExpanded((v) => !v);
+                        } else if (item.id === 'table-orders') {
+                          setTableDropdownExpanded((v) => !v);
+                        }
                       }}
-                      className="p-2 mr-2 text-gray-400 hover:text-white shrink-0"
-                      title={categoriesExpanded ? 'Collapse Categories' : 'Expand Categories'}
+                      className="p-2 mr-2 text-gray-400 hover:text-white shrink-0 cursor-pointer"
+                      title={
+                        item.id === 'billing'
+                          ? categoriesExpanded
+                            ? 'Collapse Categories'
+                            : 'Expand Categories'
+                          : tableDropdownExpanded
+                          ? 'Collapse Table & Order Options'
+                          : 'Expand Table & Order Options'
+                      }
                     >
-                      {categoriesExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      <motion.span
+                        animate={{
+                          rotate:
+                            (item.id === 'billing' ? categoriesExpanded : tableDropdownExpanded)
+                              ? 180
+                              : 0,
+                        }}
+                        transition={{ duration: 0.2 }}
+                        className="inline-flex"
+                      >
+                        <ChevronDown size={14} />
+                      </motion.span>
                     </button>
                   )}
                 </div>
+
+                <AnimatePresence initial={false}>
+                  {showTableSub && (
+                    <motion.div
+                      key="table-orders-submenu"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden bg-[#111111]/85 border-y border-[#262626]"
+                    >
+                      <p className="text-[10px] uppercase font-bold text-bk-gold/80 tracking-widest pt-2 pb-1 px-4 ml-5">
+                        Floor &amp; Parcel Control
+                      </p>
+                      <div className="pl-9 pr-3 pb-2.5 space-y-0.5">
+                        {TABLE_SUB_ITEMS.map((sub) => {
+                          const SubIcon = sub.icon;
+                          const subActive =
+                            activeView === 'table-orders' && activeTableSection === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={(e) => {
+                                if ((e.ctrlKey || e.metaKey) && onOpenInNewTab) {
+                                  onOpenInNewTab('table-orders', sub.id);
+                                  return;
+                                }
+                                handleTableSectionClick(sub.id);
+                              }}
+                              onAuxClick={(e) => {
+                                if (e.button === 1 && onOpenInNewTab) {
+                                  e.preventDefault();
+                                  onOpenInNewTab('table-orders', sub.id);
+                                }
+                              }}
+                              className={`relative w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-200 cursor-pointer ${
+                                subActive
+                                  ? 'text-white font-bold'
+                                  : 'text-[#b2b2b2] hover:text-white hover:bg-[#242424]'
+                              }`}
+                            >
+                              {subActive && (
+                                <motion.span
+                                  layoutId="sidebarTableDropdownPill"
+                                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-bk-red to-[#b91520] shadow-md z-0"
+                                />
+                              )}
+                              <SubIcon
+                                size={14}
+                                className={`relative z-10 shrink-0 ${
+                                  subActive ? 'text-white' : 'text-bk-gold/85'
+                                }`}
+                              />
+                              <span className="relative z-10 truncate flex-1 text-left">
+                                {sub.label}
+                              </span>
+                              {sub.badge && (
+                                <span
+                                  className={`relative z-10 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                    subActive
+                                      ? 'bg-white/20 text-white'
+                                      : sub.badgeHighlight
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-white/5 text-gray-400'
+                                  }`}
+                                >
+                                  {sub.badge}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 {showSub && liveCategories.length > 0 && (
                   <div className="bg-[#111111]/85 border-y border-[#262626] animate-fadeSlideUp">

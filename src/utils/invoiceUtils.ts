@@ -78,6 +78,37 @@ export function getNextInvoiceNo(existingOrders: Order[] = [], refDate: Date = n
 }
 
 /**
+ * Computes the next 1-based Dine-In / Kitchen token number matching the BK-1..N sequence.
+ * Ignores legacy 4-digit seed orders (1001..1012) and stale 4-digit tokens when BK-* sequence < 1000.
+ */
+export function getNextTokenNo(
+  existingOrders: Order[] = [],
+  heldBills: Array<{ tokenNo?: number }> = []
+): number {
+  let maxSeq = 0;
+
+  (existingOrders || []).forEach((order) => {
+    const parsed = parseInvoiceNo(order?.invoiceNo);
+    if (parsed && parsed.isPrefixed) {
+      if (parsed.seq > maxSeq) maxSeq = parsed.seq;
+      const tok = Number(order?.tokenNo || 0);
+      if (Number.isFinite(tok) && tok > 0 && tok < 1000 && tok > maxSeq) {
+        maxSeq = tok;
+      }
+    }
+  });
+
+  (heldBills || []).forEach((held) => {
+    const tok = Number(held?.tokenNo || 0);
+    if (!Number.isFinite(tok) || tok <= 0) return;
+    if (maxSeq < 1000 && tok >= 1000) return;
+    if (tok > maxSeq) maxSeq = tok;
+  });
+
+  return maxSeq + 1;
+}
+
+/**
  * Formats an invoice number for UI badges, receipts, and PDFs:
  * - "BK-2026-1" or "BK-1" -> "#BK-1"
  * - Legacy numeric 76 -> "#76"

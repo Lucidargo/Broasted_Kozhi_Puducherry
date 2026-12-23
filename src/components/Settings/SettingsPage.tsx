@@ -63,7 +63,7 @@ export default function SettingsPage({ onToggleSidebar }: SettingsPageProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('all');
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
-  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.5');
+  const [currentAppVersion, setCurrentAppVersion] = useState('1.0.7');
   const [printers, setPrinters] = useState<PrinterDevice[]>([]);
   const [testPrintStatus, setTestPrintStatus] = useState('');
 

@@ -438,28 +438,24 @@ export default function VoiceAssistant({ onViewOrder }: { onViewOrder?: (order: 
       <button
         type="button"
         onClick={toggleListening}
-        title={isListening ? 'Click to Turn Off AI Voice' : 'Click to Enable AI Voice Billing'}
-        className={`group flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all duration-300 active:scale-95 border shrink-0 ${
+        title={isListening ? 'AI Voice Active — Click to Turn Off' : 'AI Voice Billing'}
+        className={`relative group w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 active:scale-95 border shrink-0 cursor-pointer ${
           isListening
             ? 'btn-sheen bg-gradient-to-r from-[#E4212B] via-[#d71923] to-[#B8151E] text-white border-bk-gold/70 shadow-[0_6px_18px_rgba(228,33,43,0.34)]'
             : 'bg-[#fffaf2] hover:bg-white text-bk-charcoal border-bk-gold/45 hover:border-bk-red/50 shadow-2xs hover:shadow-sm'
         }`}
       >
-        <div className="relative flex items-center justify-center">
-          {isListening ? (
-            <>
-              <span className="animate-voice-orb absolute inset-0 rounded-full bg-bk-gold" />
-              <Mic size={15} className="text-white relative z-10" />
-            </>
-          ) : (
-            <Mic size={15} className="text-bk-red transition-transform duration-200 group-hover:scale-110" />
-          )}
-        </div>
-        <span className="hidden sm:inline tracking-tight">
-          {isListening ? 'AI Voice Active' : 'AI Voice'}
-        </span>
-        {isListening && (
-          <span className="w-2 h-2 rounded-full bg-bk-gold animate-pulse shrink-0" />
+        {isListening ? (
+          <>
+            <span className="animate-voice-orb absolute inset-0 rounded-xl bg-bk-gold/40" />
+            <Mic size={16} className="text-white relative z-10" />
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-bk-gold border-2 border-white animate-pulse z-20" />
+          </>
+        ) : (
+          <Mic
+            size={16}
+            className="text-bk-red transition-transform duration-200 group-hover:scale-110"
+          />
         )}
       </button>
 

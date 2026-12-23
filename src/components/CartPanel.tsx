@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Trash2, Minus, Plus, ReceiptText, X,
   ShoppingCart, ArrowRight, Pencil, Phone, User, Check, AlertCircle, ChevronDown, ChevronUp,
   Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent, LayoutGrid, Rows3,
+  UtensilsCrossed, Package,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import {
@@ -13,13 +15,16 @@ import {
 } from '../utils/paymentUtils';
 import { getVariantIconComponent } from '../utils/variantConfig';
 import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
-import type { FinalizeOrderMeta } from '../types/billing';
+import StackedComboDeck, { type ComboDeckSlide } from './StackedComboDeck';
+import { useSyncedComboTick } from '../utils/comboSyncTick';
+import type { FinalizeOrderMeta, HeldTableBill } from '../types/billing';
 
 const VARIANTS = ['Normal', 'Nashville', 'Korean'];
 
 interface CustomerSuggestion {
   phone: string;
   name: string;
+  heldBill?: HeldTableBill;
 }
 
 interface CartPanelProps {
@@ -54,25 +59,63 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     cancelEditOrder,
     orders,
     categories,
+    comboOffers,
     pricingModes,
+    orderType,
+    requestOrderTypeSwitch,
+    tables,
+    selectedTableId,
+    activeTokenNo,
+    parcelCharge,
+    resumeHeldBill,
+    convertHeldToTakeAway,
+    moveTakeAwayToDineIn,
   } = useBilling();
+  const activeTable = useMemo(
+    () => tables.find((t) => t.id === selectedTableId) || null,
+    [tables, selectedTableId]
+  );
 
-  const itemMetaMap = useMemo(() => {
-    const map = new Map<
+  const { itemMetaMap, itemImageByNameMap } = useMemo(() => {
+    const metaMap = new Map<
       string,
       { image?: string; variants?: string[]; variantIcons?: Record<string, string> }
     >();
+    const byNameMap = new Map<string, string>();
     (categories || []).forEach((cat) => {
       (cat.items || []).forEach((it) => {
-        map.set(it.id, {
+        metaMap.set(it.id, {
           image: it.image,
           variants: it.prices ? Object.keys(it.prices) : undefined,
           variantIcons: it.variantIcons,
         });
+        if (it.image) {
+          byNameMap.set(it.name.toLowerCase(), it.image);
+        }
       });
     });
-    return map;
+    return { itemMetaMap: metaMap, itemImageByNameMap: byNameMap };
   }, [categories]);
+
+  const comboSlidesById = useMemo(() => {
+    const map = new Map<string, ComboDeckSlide[]>();
+    (comboOffers || []).forEach((offer) => {
+      map.set(
+        offer.id,
+        (offer.items || []).map((it) => ({
+          label: `${it.qty}× ${it.name}`,
+          image:
+            (it.itemId && itemMetaMap.get(it.itemId)?.image) ||
+            itemImageByNameMap.get(it.name.toLowerCase()),
+        }))
+      );
+    });
+    return map;
+  }, [comboOffers, itemMetaMap, itemImageByNameMap]);
+
+  const [hoveredComboKey, setHoveredComboKey] = useState<string | null>(null);
+  const [comboAdvanceOffset, setComboAdvanceOffset] = useState<Record<string, number>>({});
+  const cartSyncTick = useSyncedComboTick();
 
   const [splitWarning, setSplitWarning] = useState('');
   const [activeDropdown, setActiveDropdown] = useState<'phone' | 'name' | null>(null);
@@ -230,6 +273,12 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   const currentFilteredList = activeDropdown === 'phone' ? phoneFilteredCustomers : nameFilteredCustomers;
 
   const handleSelectCustomer = (cust: CustomerSuggestion) => {
+    if (cust.heldBill) {
+      resumeHeldBill(cust.heldBill.id, true);
+      setActiveDropdown(null);
+      setHighlightedIndex(-1);
+      return;
+    }
     setCustomerPhone(cust.phone || '');
     setCustomerName(cust.name || '');
     setActiveDropdown(null);
@@ -305,6 +354,8 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   const requiresBothPositive = cartTotal > 1;
   const bothSidesPositive = !requiresBothPositive || (parsedCash > 0 && parsedUpi > 0);
   const isSplitValid = !isSplitMode || (splitSumMatches && bothSidesPositive);
+  const isDineInCustomerMissing =
+    orderType === 'dine-in' && (!customerPhone.trim() || !customerName.trim());
 
   const discountMode: 'amount' | 'percent' = discountDraft?.type === 'percent' ? 'percent' : 'amount';
   const discountRaw = String(discountDraft?.value ?? '');
@@ -408,16 +459,21 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   };
 
   const handleProceed = () => {
-    if (cart.length === 0 || isNameMismatch || !isSplitValid || isProceeding) return;
+    if (cart.length === 0 || isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding) return;
     const paymentSplit = isSplitMode
       ? { cash: roundCurrency(parsedCash), upi: roundCurrency(parsedUpi) }
       : null;
-    const snapshot = {
+    const snapshot: FinalizeOrderMeta = {
       paymentMode,
       paymentSplit,
       customerName,
       customerPhone,
       discount: discountDraft,
+      orderType,
+      tableId: orderType === 'dine-in' ? selectedTableId : null,
+      tableName: orderType === 'dine-in' ? activeTable?.name || null : null,
+      tokenNo: orderType === 'dine-in' ? activeTokenNo : null,
+      parcelCharge: orderType === 'take-away' ? parcelCharge : 0,
     };
 
     setIsProceeding(true);
@@ -478,6 +534,12 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
           ₹{formatShortAmount(cartSubtotal)}
         </span>
       </div>
+      {orderType === 'take-away' && parcelCharge > 0 && (
+        <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-amber-700 font-bold animate-fadeSlideUp">
+          <span className="truncate">Parcel Charge</span>
+          <span className="tabular-nums shrink-0">+₹{formatShortAmount(parcelCharge)}</span>
+        </div>
+      )}
       {hasDiscount && (
         <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-emerald-600 font-bold animate-fadeSlideUp">
           <span className="truncate">
@@ -504,13 +566,13 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     <button
       type="button"
       onClick={handleProceed}
-      disabled={isNameMismatch || !isSplitValid || isProceeding}
+      disabled={isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding}
       className={`group relative overflow-hidden w-full ${
         compact ? 'py-2.5 px-3' : 'py-2.5 px-3'
       } text-white font-extrabold rounded-full transition-all duration-300 active:scale-[0.98] flex items-center justify-between gap-2 cursor-pointer ${
         isProceeding
           ? 'scale-[0.98] bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 shadow-[0_8px_22px_rgba(16,185,129,0.38)] ring-2 ring-emerald-300/60'
-          : isNameMismatch || !isSplitValid
+          : isNameMismatch || !isSplitValid || isDineInCustomerMissing
           ? 'bg-gray-400 cursor-not-allowed opacity-70'
           : editingOrder
           ? 'btn-sheen bg-gradient-to-r from-amber-600 via-amber-600 to-amber-700 shadow-[0_8px_22px_rgba(217,119,6,0.34)] hover:shadow-[0_12px_28px_rgba(217,119,6,0.42)] hover:-translate-y-0.5'
@@ -689,6 +751,88 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
           </div>
         </div>
 
+        {/* Order Mode (Dine In / Take Away) & Hold Table Strip */}
+        <div className="px-4 py-2 bg-white/95 border-b border-rose-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="inline-flex items-center bg-rose-50/90 border border-rose-200/80 rounded-full p-0.5 gap-0.5">
+            {(
+              [
+                { id: 'dine-in', label: 'Dine In', icon: UtensilsCrossed },
+                { id: 'take-away', label: 'Take Away', icon: Package },
+              ] as const
+            ).map((mode) => {
+              const Icon = mode.icon;
+              const isActive = orderType === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => requestOrderTypeSwitch(mode.id)}
+                  className={`relative px-3 py-1 rounded-full text-[11px] font-extrabold transition-colors flex items-center gap-1 cursor-pointer ${
+                    isActive ? 'text-white' : 'text-gray-700 hover:text-[#DC0914]'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="cartOrderTypePill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-gradient-to-r from-[#E10914] to-[#B00610] shadow-2xs"
+                    />
+                  )}
+                  <Icon size={11.5} className="relative z-10 shrink-0" />
+                  <span className="relative z-10">{mode.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {orderType === 'dine-in' ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(activeTable || activeTokenNo) && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border bg-emerald-50 text-emerald-800 border-emerald-200">
+                  <UtensilsCrossed size={11} className="shrink-0" />
+                  <span>{activeTable ? activeTable.name : 'Dine In'}</span>
+                  {activeTokenNo && (
+                    <span className="text-[10px] font-black text-[#DC0914]">
+                      · #{activeTokenNo}
+                    </span>
+                  )}
+                </div>
+              )}
+              {cartCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => convertHeldToTakeAway()}
+                  title="Move this Dine-In order to Take-Away Parcel (frees table & applies parcel charge)"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-black bg-amber-50 hover:bg-amber-500 text-amber-900 hover:text-white border border-amber-300 transition cursor-pointer active:scale-95"
+                >
+                  <Package size={11} />
+                  <span>Move to Parcel</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-900 border border-amber-300">
+                <Package size={11} className="text-[#DC0914]" />
+                <span>
+                  {parcelCharge > 0 ? `Parcel +₹${parcelCharge}` : 'Take Away Parcel'}
+                </span>
+              </div>
+              {cartCount > 0 && (
+                <button
+                  type="button"
+                  onClick={moveTakeAwayToDineIn}
+                  title="Move this Parcel order to a Dine-In Table (removes parcel fee)"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-black bg-emerald-50 hover:bg-emerald-600 text-emerald-900 hover:text-white border border-emerald-300 transition cursor-pointer active:scale-95"
+                >
+                  <UtensilsCrossed size={11} />
+                  <span>Move to Dine-In</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         {editingOrder && (
           <div className="bg-gradient-to-r from-amber-100 via-amber-50 to-amber-100 border-b border-amber-300 px-4 py-2 flex items-center justify-between text-xs text-amber-950 font-extrabold shrink-0 animate-fadeSlideUp">
             <span className="flex items-center gap-1.5">
@@ -744,10 +888,34 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                 const meta = itemMetaMap.get(c.itemId || c.key.split('__')[0]);
                 const availableVars = meta?.variants || VARIANTS;
                 const itemImage = meta?.image;
+                const comboId = isComboItem ? c.key.slice('combo__'.length) : '';
+                let comboSlides: ComboDeckSlide[] = [];
+                if (isComboItem) {
+                  comboSlides = comboSlidesById.get(comboId) || [];
+                  if (comboSlides.length === 0 && c.variant && c.variant !== 'Combo Offer') {
+                    comboSlides = c.variant.split(' + ').map((part) => {
+                      const cleanName = part
+                        .replace(/^\d+\s*[x×]\s*/i, '')
+                        .replace(/\s*\([^)]*\)\s*$/, '')
+                        .trim();
+                      return {
+                        label: part.trim(),
+                        image: itemImageByNameMap.get(cleanName.toLowerCase()),
+                      };
+                    });
+                  }
+                }
 
                 return (
                   <div
                     key={c.key}
+                    onMouseEnter={() => {
+                      if (isComboItem) setHoveredComboKey(c.key);
+                    }}
+                    onMouseLeave={() => {
+                      if (!isComboItem) return;
+                      setHoveredComboKey((curr) => (curr === c.key ? null : curr));
+                    }}
                     className={`group bg-white rounded-2xl border transition-all duration-200 animate-fadeSlideUp relative overflow-visible flex flex-col justify-center ${
                       itemCols === 2 ? 'p-2.5 h-full' : 'p-2.5 sm:p-3'
                     } ${
@@ -758,24 +926,40 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                     style={{ animationDelay: `${Math.min(idx * 35, 220)}ms` }}
                   >
                     <div className={`flex items-center ${itemCols === 2 ? 'gap-2.5' : 'gap-3'}`}>
-                      {/* Item Thumbnail */}
-                      <div
-                        className={`rounded-xl overflow-hidden bg-gradient-to-br from-rose-50 to-rose-100/70 border border-rose-100 shrink-0 shadow-2xs relative flex items-center justify-center ${
-                          itemCols === 2 ? 'w-11 h-11' : 'w-13 h-13 sm:w-14 sm:h-14'
-                        }`}
-                      >
-                        {itemImage ? (
-                          <img
-                            src={itemImage}
-                            alt={c.name}
-                            loading="eager"
-                            decoding="async"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <span className="text-xs font-black text-[#DC0914]/80 tracking-tight">BK</span>
-                        )}
-                      </div>
+                      {/* Item Thumbnail (Stacked Card Deck for Combo items) */}
+                      {isComboItem && comboSlides.length > 0 ? (
+                        <StackedComboDeck
+                          id={`cart-${c.key}`}
+                          slides={comboSlides}
+                          size={itemCols === 2 ? 'xs' : 'sm'}
+                          advanceOffset={comboAdvanceOffset[c.key] || 0}
+                          isHovered={hoveredComboKey === c.key}
+                          onAdvance={() =>
+                            setComboAdvanceOffset((prev) => ({
+                              ...prev,
+                              [c.key]: (prev[c.key] || 0) + 1,
+                            }))
+                          }
+                        />
+                      ) : (
+                        <div
+                          className={`rounded-xl overflow-hidden bg-gradient-to-br from-rose-50 to-rose-100/70 border border-rose-100 shrink-0 shadow-2xs relative flex items-center justify-center ${
+                            itemCols === 2 ? 'w-11 h-11' : 'w-13 h-13 sm:w-14 sm:h-14'
+                          }`}
+                        >
+                          {itemImage ? (
+                            <img
+                              src={itemImage}
+                              alt={c.name}
+                              loading="eager"
+                              decoding="async"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <span className="text-xs font-black text-[#DC0914]/80 tracking-tight">BK</span>
+                          )}
+                        </div>
+                      )}
 
                       <div className={`flex-1 min-w-0 ${itemCols === 2 ? 'space-y-1.5' : 'space-y-2'}`}>
                         <div className="flex items-start justify-between gap-1.5">
@@ -808,15 +992,40 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                         </div>
 
                         <div className="flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1 min-w-0">
-                            {isComboItem && c.variant && (
-                              <span
-                                className="text-[10px] font-bold text-[#DC0914] bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded-full truncate max-w-[140px]"
-                                title={c.variant}
-                              >
-                                Combo
-                              </span>
-                            )}
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            {isComboItem && (c.variant || comboSlides.length > 0) && (() => {
+                              const offset = comboAdvanceOffset[c.key] || 0;
+                              const activeComboIdx =
+                                comboSlides.length > 0
+                                  ? (cartSyncTick + offset) % comboSlides.length
+                                  : 0;
+                              const activeLabel =
+                                comboSlides[activeComboIdx]?.label || c.variant || 'Combo';
+                              return (
+                                <div
+                                  className="flex items-center gap-1.5 min-w-0 flex-1"
+                                  title={c.variant || activeLabel}
+                                >
+                                  <span className="text-[10px] font-bold text-[#DC0914] bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded-full shrink-0">
+                                    Combo
+                                  </span>
+                                  <div className="min-w-0 flex-1 overflow-hidden">
+                                    <AnimatePresence mode="wait" initial={false}>
+                                      <motion.span
+                                        key={`${c.key}-${activeComboIdx}`}
+                                        initial={{ opacity: 0, y: 4 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -4 }}
+                                        transition={{ duration: 0.22, ease: 'easeOut' }}
+                                        className="block text-[10.5px] font-bold text-gray-700 truncate"
+                                      >
+                                        {activeLabel}
+                                      </motion.span>
+                                    </AnimatePresence>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             {isVariantItem && (() => {
                               const ActiveVarIcon = getVariantIconComponent(
                                 c.variant || '',
@@ -1010,6 +1219,17 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                         <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 truncate">
                           Customer Details
                         </span>
+                        {orderType === 'dine-in' && (
+                          <span
+                            className={`text-[9px] font-black px-1.5 py-0.2 rounded-full ${
+                              isDineInCustomerMissing
+                                ? 'bg-red-100 text-[#DC0914]'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {isDineInCustomerMissing ? 'Required *' : 'Stored ✓'}
+                          </span>
+                        )}
                       </div>
                       {(customerPhone || customerName) && (
                         <button
@@ -1091,10 +1311,16 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                                         isSelected ? 'font-extrabold text-[#DC0914]' : 'font-bold text-gray-900'
                                       }`}
                                     >
-                                      {cust.phone || 'No Phone'}
+                                      {cust.heldBill && cust.name
+                                        ? `${cust.phone} · ${cust.name}`
+                                        : cust.phone || 'No Phone'}
                                     </span>
                                   </div>
-                                  {cust.name ? (
+                                  {cust.heldBill ? (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-black truncate max-w-[125px]">
+                                      Hold · {cust.heldBill.tableName}
+                                    </span>
+                                  ) : cust.name ? (
                                     <span
                                       className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
                                         isSelected ? 'bg-[#DC0914] text-white font-bold' : 'bg-gray-100 text-gray-600'
@@ -1181,7 +1407,11 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                                       {cust.name || 'No Name'}
                                     </span>
                                   </div>
-                                  {cust.phone ? (
+                                  {cust.heldBill ? (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-black truncate max-w-[125px]">
+                                      Hold · {cust.heldBill.tableName}
+                                    </span>
+                                  ) : cust.phone ? (
                                     <span
                                       className={`text-[11px] px-2 py-0.5 rounded-md truncate max-w-[100px] transition ${
                                         isSelected ? 'bg-[#DC0914] text-white font-bold' : 'bg-gray-100 text-gray-600'
@@ -1199,6 +1429,13 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                         )}
                       </div>
                     </div>
+
+                    {isDineInCustomerMissing && (
+                      <div className="flex items-center gap-1.5 text-[10.5px] text-[#DC0914] bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5 font-bold">
+                        <AlertCircle size={13} className="shrink-0" />
+                        <span>Customer Phone No &amp; Name are required for Dine-In billing.</span>
+                      </div>
+                    )}
 
                     {isNameMismatch && existingCustomerForPhone && (
                       <div className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2 font-semibold animate-fadeSlideUp">

@@ -1,12 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  TrendingUp,
-  BarChart3,
-  Flame,
-  IndianRupee,
-  ShoppingBag,
-  Sparkles,
-} from 'lucide-react';
+import { TrendingUp, BarChart3 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import { getOrderPaymentAmounts, formatShortAmount } from '../utils/paymentUtils';
 import type { Order } from '../types/billing';
@@ -125,6 +118,7 @@ function buildMonotonePath(points: Array<{ x: number; y: number }>): string {
 interface RevenueChartProps {
   ordersProp?: Order[];
   timeFilter?: DashboardTimeFilter;
+  onTimeFilterChange?: (filter: DashboardTimeFilter) => void;
   startDate?: string;
   endDate?: string;
 }
@@ -132,6 +126,7 @@ interface RevenueChartProps {
 export default function RevenueChart({
   ordersProp,
   timeFilter = 'Today',
+  onTimeFilterChange,
   startDate,
   endDate,
 }: RevenueChartProps) {
@@ -301,7 +296,6 @@ export default function RevenueChart({
 
   const values = buckets.map((b) => (metric === 'revenue' ? b.revenue : b.orders));
   const totalRevenue = buckets.reduce((s, b) => s + b.revenue, 0);
-  const totalOrdersCount = buckets.reduce((s, b) => s + b.orders, 0);
   const maxVal = Math.max(...values, 1);
 
   const peakBucket = useMemo(() => {
@@ -383,107 +377,85 @@ export default function RevenueChart({
   const activePoint = hoveredIdx !== null ? points[hoveredIdx] : null;
   const animKey = `${chartType}-${metric}-${timeFilter}-${count}-${Math.round(totalRevenue)}`;
 
+  const periodTabs: Array<{ id: DashboardTimeFilter; label: string }> = [
+    { id: 'Today', label: 'Today' },
+    { id: 'Week', label: '7 Days' },
+    { id: 'Month', label: '30 Days' },
+    { id: 'Custom', label: 'Custom' },
+  ];
+
   return (
     <div
-      className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-bk-gold/25 hover:shadow-md transition-all duration-300 animate-fadeSlideUp relative overflow-hidden"
-      style={{ animationDelay: '180ms' }}
+      className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-bk-gold/25 hover:shadow-md transition-all duration-300 animate-fadeSlideUp relative overflow-hidden w-full flex flex-col justify-between"
+      style={{ animationDelay: '160ms' }}
     >
-      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-bk-red via-bk-gold to-bk-red opacity-85" />
-
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-5">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-bk-red to-bk-red-dark text-white flex items-center justify-center shadow-sm shrink-0">
-            {chartType === 'area' ? <TrendingUp size={20} /> : <BarChart3 size={20} />}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#DC0914] to-[#9E0610] text-white flex items-center justify-center shadow-xs shrink-0">
+            {chartType === 'area' ? <TrendingUp size={16} /> : <BarChart3 size={16} />}
           </div>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-extrabold text-bk-charcoal text-base sm:text-lg tracking-tight">
-                Revenue Trajectory
-              </h3>
-              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                <Sparkles size={10} /> Live Sync
-              </span>
-            </div>
-            <p className="text-xs text-gray-500 font-medium mt-0.5">{subtitle}</p>
+            <h3 className="font-extrabold text-bk-charcoal text-sm sm:text-base tracking-tight leading-tight">
+              Revenue Analytics
+            </h3>
+            <p className="text-[11px] text-gray-400 font-medium">{subtitle}</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {peakBucket && (
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold bg-amber-50 text-amber-900 border border-bk-gold/50 px-3 py-1.5 rounded-xl">
-              <Flame size={13} className="text-bk-red shrink-0" />
-              <span>
-                Peak {peakBucket.label}:{' '}
-                {metric === 'revenue'
-                  ? `₹${formatShortAmount(peakBucket.revenue)}`
-                  : `${peakBucket.orders} order${peakBucket.orders !== 1 ? 's' : ''}`}
-              </span>
-            </div>
-          )}
-
-          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold bg-bk-red/10 text-bk-red border border-bk-red/20 px-3 py-1.5 rounded-xl">
-            <span>
-              {metric === 'revenue'
-                ? `₹${totalRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} total`
-                : `${totalOrdersCount} order${totalOrdersCount !== 1 ? 's' : ''} total`}
-            </span>
-          </div>
-
-          <div className="flex items-center bg-bk-cream p-1 rounded-xl border border-bk-gold/30">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-3 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setMetric('revenue')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-95 ${
-                metric === 'revenue'
-                  ? 'bg-bk-charcoal text-white shadow-xs'
-                  : 'text-bk-charcoal/65 hover:text-bk-charcoal'
+              className={`inline-flex items-center gap-1.5 cursor-pointer transition ${
+                metric === 'revenue' ? 'text-bk-charcoal font-extrabold' : 'text-gray-400 hover:text-gray-600'
               }`}
             >
-              <IndianRupee size={11} />
+              <span className="w-2 h-2 rounded-full bg-[#DC0914]" />
               <span>Revenue</span>
             </button>
             <button
               type="button"
               onClick={() => setMetric('orders')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-95 ${
-                metric === 'orders'
-                  ? 'bg-bk-charcoal text-white shadow-xs'
-                  : 'text-bk-charcoal/65 hover:text-bk-charcoal'
+              className={`inline-flex items-center gap-1.5 cursor-pointer transition ${
+                metric === 'orders' ? 'text-bk-charcoal font-extrabold' : 'text-gray-400 hover:text-gray-600'
               }`}
             >
-              <ShoppingBag size={11} />
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
               <span>Orders</span>
             </button>
           </div>
 
-          <div className="flex items-center bg-bk-cream p-1 rounded-xl border border-bk-gold/30">
-            <button
-              type="button"
-              onClick={() => setChartType('area')}
-              title="Smooth Area Wave Chart"
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-95 ${
-                chartType === 'area'
-                  ? 'bg-bk-red text-white shadow-xs'
-                  : 'text-bk-charcoal/65 hover:text-bk-charcoal'
-              }`}
-            >
-              <TrendingUp size={12} />
-              <span>Wave</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartType('bar')}
-              title="Animated Gradient Bars"
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-95 ${
-                chartType === 'bar'
-                  ? 'bg-bk-red text-white shadow-xs'
-                  : 'text-bk-charcoal/65 hover:text-bk-charcoal'
-              }`}
-            >
-              <BarChart3 size={12} />
-              <span>Bars</span>
-            </button>
-          </div>
+          {onTimeFilterChange && (
+            <div className="flex items-center bg-[#FDF6ED] p-0.5 rounded-full border border-bk-gold/30">
+              {periodTabs.map((p) => {
+                const isActive = timeFilter === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onTimeFilterChange(p.id)}
+                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#DC0914] text-white shadow-2xs'
+                        : 'text-gray-600 hover:text-[#DC0914]'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setChartType((c) => (c === 'area' ? 'bar' : 'area'))}
+            title={chartType === 'area' ? 'Switch to Bar view' : 'Switch to Wave view'}
+            className="w-7 h-7 rounded-lg bg-bk-cream hover:bg-rose-50 text-bk-charcoal hover:text-[#DC0914] border border-bk-gold/30 flex items-center justify-center transition cursor-pointer"
+          >
+            {chartType === 'area' ? <BarChart3 size={13.5} /> : <TrendingUp size={13.5} />}
+          </button>
         </div>
       </div>
 
@@ -665,20 +637,38 @@ export default function RevenueChart({
                           className="animate-chart-point"
                           style={{ animationDelay: `${Math.min(i * 45, 450)}ms` }}
                         />
-                        {isPeak && !isHovered && (
-                          <text
-                            x={pt.x}
-                            y={Math.max(14, pt.y - 12)}
-                            textAnchor="middle"
-                            fontSize={10}
-                            fontWeight={800}
-                            fill="#E4212B"
-                          >
-                            {metric === 'revenue'
+                        {isPeak && !isHovered && (() => {
+                          const peakText =
+                            metric === 'revenue'
                               ? `₹${formatShortAmount(pt.val)}`
-                              : `${pt.val}`}
-                          </text>
-                        )}
+                              : `${pt.val} Orders`;
+                          const boxW = Math.max(46, peakText.length * 6.5 + 14);
+                          const boxY = Math.max(2, pt.y - 28);
+                          return (
+                            <g>
+                              <rect
+                                x={pt.x - boxW / 2}
+                                y={boxY}
+                                width={boxW}
+                                height={19}
+                                rx={9.5}
+                                fill="#FFF1F2"
+                                stroke="#FCA5A5"
+                                strokeWidth={1}
+                              />
+                              <text
+                                x={pt.x}
+                                y={boxY + 12.5}
+                                textAnchor="middle"
+                                fontSize={10}
+                                fontWeight={800}
+                                fill="#DC0914"
+                              >
+                                {peakText}
+                              </text>
+                            </g>
+                          );
+                        })()}
                       </g>
                     );
                   })}
@@ -776,22 +766,6 @@ export default function RevenueChart({
             })}
           </svg>
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-bk-cream text-xs text-gray-500">
-        <div className="flex items-center gap-4">
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2.5 h-2.5 rounded-full bg-bk-gold inline-block" />
-            Standard Sales
-          </span>
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2.5 h-2.5 rounded-full bg-bk-red inline-block" />
-            {timeFilter === 'Today' ? 'Current / Peak Slot' : 'Peak / Today'}
-          </span>
-        </div>
-        <span className="text-[11px] text-gray-400">
-          Hover any point or bar for Cash / UPI breakdown
-        </span>
       </div>
     </div>
   );

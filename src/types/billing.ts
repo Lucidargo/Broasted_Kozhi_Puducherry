@@ -4,11 +4,26 @@ import type { LucideIcon } from 'lucide-react';
 export type ViewId =
   | 'dashboard'
   | 'billing'
+  | 'table-orders'
   | 'orders'
   | 'insights'
   | 'menu'
   | 'staff'
-  | 'settings';
+  | 'settings'
+  | 'new-tab';
+
+export interface AppTab {
+  id: string;
+  view: ViewId;
+  tableSection: TableOrderSection;
+  category: string;
+}
+
+export type TableOrderSection =
+  | 'dine-in'
+  | 'takeaway-parcel'
+  | 'table-management'
+  | 'active-orders';
 
 export type ItemAvailability = 'Available' | 'Out of Stock' | string;
 
@@ -62,6 +77,37 @@ export interface SplitDraft {
   value: string;
 }
 
+export type OrderType = 'dine-in' | 'take-away';
+
+export interface DiningTable {
+  id: string;
+  name: string;
+  seats: number;
+}
+
+export interface ParcelConfig {
+  enabled: boolean;
+  singleItemCharge: number;
+  multiItemCharge: number;
+}
+
+export type HeldTableStatus = 'occupied' | 'ready' | 'bill-requested';
+
+export interface HeldTableBill {
+  id: string;
+  tableId: string;
+  tableName: string;
+  tokenNo: number;
+  items: CartItem[];
+  customerName?: string;
+  customerPhone?: string;
+  discount?: DiscountDraft;
+  paymentMode?: string;
+  tableStatus?: HeldTableStatus;
+  heldAt: string;
+  updatedAt: string;
+}
+
 export interface Order {
   invoiceNo: string | number;
   date: string;
@@ -74,6 +120,11 @@ export interface Order {
   discountAmount?: number;
   discountType?: 'amount' | 'percent' | string | null;
   discountValue?: number;
+  parcelCharge?: number;
+  orderType?: OrderType;
+  tableId?: string;
+  tableName?: string;
+  tokenNo?: number;
   total: number;
   isEdited?: boolean;
 }
@@ -84,6 +135,11 @@ export interface FinalizeOrderMeta {
   customerName?: string;
   customerPhone?: string;
   discount?: DiscountDraft | null;
+  orderType?: OrderType;
+  tableId?: string | null;
+  tableName?: string | null;
+  tokenNo?: number | null;
+  parcelCharge?: number;
 }
 
 export interface StoreSettings {
@@ -206,8 +262,38 @@ export interface BillingContextValue {
   removeFromCart: (key: string) => void;
   clearCart: () => void;
   cartSubtotal: number;
+  parcelCharge: number;
   cartTotal: number;
   cartCount: number;
+  orderType: OrderType;
+  setOrderType: Dispatch<SetStateAction<OrderType>>;
+  pendingModeSwitch: OrderType | null;
+  requestOrderTypeSwitch: (nextMode: OrderType) => void;
+  resolveModeSwitch: (decision: 'hold-and-new' | 'clear-and-new' | 'keep-items' | 'cancel') => void;
+  tables: DiningTable[];
+  selectedTableId: string | null;
+  setSelectedTableId: Dispatch<SetStateAction<string | null>>;
+  activeTokenNo: number | null;
+  heldBills: HeldTableBill[];
+  isTableModalOpen: boolean;
+  setIsTableModalOpen: Dispatch<SetStateAction<boolean>>;
+  tableModalTab: 'tables' | 'held' | 'manage';
+  setTableModalTab: Dispatch<SetStateAction<'tables' | 'held' | 'manage'>>;
+  parcelConfig: ParcelConfig;
+  updateParcelConfig: (patch: Partial<ParcelConfig>) => void;
+  addTable: (name: string, seats?: number) => DiningTable | null;
+  updateTable: (id: string, patch: Partial<DiningTable>) => void;
+  deleteTable: (id: string) => void;
+  holdCurrentBill: (tableId?: string) => HeldTableBill | null;
+  resumeHeldBill: (heldId: string, openCart?: boolean) => void;
+  updateHeldBill: (heldId: string, patch: Partial<HeldTableBill>) => void;
+  switchHeldTable: (heldId: string, newTableId: string) => boolean;
+  convertHeldToTakeAway: (heldId?: string) => void;
+  moveTakeAwayToDineIn: () => void;
+  assignDineInCustomerAndTable: (phone: string, name: string, tableId: string | null) => void;
+  dineInGateTrigger: number;
+  settleHeldBill: (heldId: string, meta?: FinalizeOrderMeta) => Order | null;
+  deleteHeldBill: (heldId: string) => void;
   discountDraft: DiscountDraft;
   setDiscountDraft: Dispatch<SetStateAction<DiscountDraft>>;
   discountSummary: DiscountSummary;

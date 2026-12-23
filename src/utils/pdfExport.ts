@@ -6,7 +6,7 @@ import {
   getOrderPaymentAmounts,
   getOrderDiscountInfo,
 } from './paymentUtils';
-import { formatDisplayInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from './invoiceUtils';
+import { formatDisplayInvoiceNo, parseInvoiceNo, WAVE_DIVIDER_PATH, WAVE_DIVIDER_VIEWBOX } from './invoiceUtils';
 import type { Order, StoreSettings } from '../types/billing';
 
 /**
@@ -32,6 +32,15 @@ export async function generateInvoicePdf(
   const isSplit = isSplitPaymentOrder(order);
   const splitAmounts = isSplit ? getOrderPaymentAmounts(order) : null;
   const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const tokenNo = order.tokenNo ?? parseInvoiceNo(order.invoiceNo)?.seq ?? order.invoiceNo;
+  const parcelAmt =
+    order.orderType === 'take-away' ? Number(order.parcelCharge || 0) : 0;
+  const orderModeText =
+    order.orderType === 'take-away'
+      ? 'Take Away · Parcel'
+      : order.tableName
+      ? `Dine In · ${order.tableName}`
+      : 'Dine In';
   const billTitleUpper = billTitle.toUpperCase();
 
   const discountInfo = getOrderDiscountInfo(order);
@@ -63,8 +72,10 @@ export async function generateInvoicePdf(
 
       <div style="border-top: 1px dashed #000000; margin: 12px 0;"></div>
 
-      <div style="text-align: center; margin-bottom: 14px;">
-        <span style="display: inline-block; border: 1.5px solid #000000; padding: 4px 16px; font-size: 12px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: #000000;">${billTitleUpper}</span>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 6px;">
+        <span style="display: inline-block; border: 1.5px solid #000000; border-radius: 7px; padding: 4px 8px; font-size: 10.5px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: #000000; white-space: nowrap;">${orderModeText}</span>
+        <span style="display: inline-block; border: 1.5px solid #000000; border-radius: 7px; padding: 4px 10px; font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: #000000; white-space: nowrap;">${billTitleUpper}</span>
+        <span style="display: inline-block; background: #ffffff; color: #000000; border: 2px solid #000000; border-radius: 7px; padding: 4px 8px; font-size: 11px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;">Token No: ${tokenNo}</span>
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 8px;">
@@ -117,7 +128,24 @@ export async function generateInvoicePdf(
         </tbody>
       </table>
 
-      <div style="border-top: 1px dashed #000000; padding-top: 10px; margin-top: 4px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
+      <div style="border-top: 1px dashed #000000; padding-top: 10px; margin-top: 4px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: #000000;">
+        <span style="font-weight: 700; color: #000000;">Payment Mode</span>
+        <span>${order.paymentMode}</span>
+      </div>
+
+      ${isSplit && splitAmounts ? `
+      <div style="border-bottom: 1px dashed #000000; margin-top: 6px; padding-bottom: 6px; font-size: 11px; color: #000000;">
+        <div style="display: flex; justify-content: space-between; font-weight: 800;">
+          <span>Cash Paid</span>
+          <span>${curr}${splitAmounts.cash.toFixed(2)}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-weight: 800; margin-top: 2px;">
+          <span>UPI Paid</span>
+          <span>${curr}${splitAmounts.upi.toFixed(2)}</span>
+        </div>
+      </div>` : ''}
+
+      <div style="margin-top: 6px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
         <span style="font-weight: 700; color: #000000;">${order.items.length} ${order.items.length === 1 ? 'item' : 'items'} · ${totalQty} qty</span>
         <span style="font-weight: 800; color: #000000;">Subtotal ${curr}${Number(order.subtotal || 0).toFixed(2)}</span>
       </div>
@@ -128,21 +156,10 @@ export async function generateInvoicePdf(
         <span>-${curr}${discountInfo.amount.toFixed(2)}</span>
       </div>` : ''}
 
-      <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: #000000; margin-top: 6px;">
-        <span style="font-weight: 700; color: #000000;">Payment Mode</span>
-        <span>${order.paymentMode}</span>
-      </div>
-
-      ${isSplit && splitAmounts ? `
-      <div style="border-top: 1px dashed #000000; margin-top: 6px; padding-top: 6px; font-size: 11px; color: #000000;">
-        <div style="display: flex; justify-content: space-between; font-weight: 800;">
-          <span>Cash Paid</span>
-          <span>${curr}${splitAmounts.cash.toFixed(2)}</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; font-weight: 800; margin-top: 2px;">
-          <span>UPI Paid</span>
-          <span>${curr}${splitAmounts.upi.toFixed(2)}</span>
-        </div>
+      ${parcelAmt > 0 ? `
+      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; color: #000000; margin-top: 4px;">
+        <span style="font-weight: 700; color: #000000;">Parcel Charge</span>
+        <span>+${curr}${parcelAmt.toFixed(2)}</span>
       </div>` : ''}
 
       <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; font-weight: 900; color: #000000; margin-top: 10px; padding: 8px 0; border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000;">

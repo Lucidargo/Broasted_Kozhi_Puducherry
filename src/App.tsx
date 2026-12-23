@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import Sidebar from './components/Sidebar/Sidebar';
 import ItemsGrid from './components/ItemsGrid';
 import CartPanel from './components/CartPanel';
 import InvoiceModal from './components/InvoiceModal';
+import TableHoldModal from './components/TableHoldModal';
+import TableOrderManagementPage from './components/TableOrderManagement/TableOrderManagementPage';
 import LiveOrdersPage from './components/LiveOrders/LiveOrdersPage';
 import InsightsPage from './components/Insights/InsightsPage';
 import MenuInventoryPage from './components/MenuInventory/MenuInventoryPage';
@@ -10,20 +13,103 @@ import StaffManagementPage from './components/StaffManagement/StaffManagementPag
 import SettingsPage from './components/Settings/SettingsPage';
 import LoginPage from './components/LoginPage';
 import DashboardPage from './Dashboard/DashboardPage';
+import ChromeTabBar from './components/TabBar/ChromeTabBar';
+import NewTabLaunchpad from './components/TabBar/NewTabLaunchpad';
 import { ZoomToastHud } from './components/ZoomControl';
 import AppErrorBoundary from './components/AppErrorBoundary';
 import { BillingProvider } from './context/BillingContext';
 import { useBilling } from './context/useBilling';
 import { CATEGORIES } from './data/menuData';
-import type { FinalizeOrderMeta, Order, ViewId } from './types/billing';
+import type {
+  AppTab,
+  FinalizeOrderMeta,
+  Order,
+  TableOrderSection,
+  ViewId,
+} from './types/billing';
+
+function createTabId() {
+  return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 function AppShell({ onLogout }: { onLogout: () => void }) {
   const [collapsed, setCollapsed] = useState<boolean>(() => window.innerWidth < 768);
-  const [activeView, setActiveView] = useState<ViewId>('billing');
-  const [activeCategory, setActiveCategory] = useState<string>(CATEGORIES[0].id);
+  const [tabs, setTabs] = useState<AppTab[]>(() => [
+    {
+      id: 'tab-initial',
+      view: 'billing',
+      tableSection: 'dine-in',
+      category: CATEGORIES[0].id,
+    },
+  ]);
+  const [activeTabId, setActiveTabId] = useState<string>('tab-initial');
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   const { finalizeOrder, clearCart } = useBilling();
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+
+  const updateActiveTab = useCallback(
+    (patch: Partial<Omit<AppTab, 'id'>>) => {
+      setTabs((prev) =>
+        prev.map((tab) => (tab.id === activeTab.id ? { ...tab, ...patch } : tab))
+      );
+    },
+    [activeTab.id]
+  );
+
+  const setActiveView = useCallback(
+    (view: ViewId) => {
+      updateActiveTab({ view });
+    },
+    [updateActiveTab]
+  );
+
+  const setActiveTableSection = useCallback(
+    (tableSection: TableOrderSection) => {
+      updateActiveTab({ tableSection });
+    },
+    [updateActiveTab]
+  );
+
+  const setActiveCategory = useCallback(
+    (category: string) => {
+      updateActiveTab({ category });
+    },
+    [updateActiveTab]
+  );
+
+  const openNewTab = useCallback(
+    (view: ViewId = 'new-tab', tableSection?: TableOrderSection) => {
+      const id = createTabId();
+      const newTab: AppTab = {
+        id,
+        view,
+        tableSection: tableSection || activeTab.tableSection || 'dine-in',
+        category: activeTab.category || CATEGORIES[0].id,
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(id);
+    },
+    [activeTab.category, activeTab.tableSection]
+  );
+
+  const closeTab = useCallback(
+    (tabId: string) => {
+      setTabs((prev) => {
+        if (prev.length <= 1) return prev;
+        const idx = prev.findIndex((t) => t.id === tabId);
+        if (idx === -1) return prev;
+        const nextTabs = prev.filter((t) => t.id !== tabId);
+        if (tabId === activeTab.id) {
+          const fallback = nextTabs[Math.max(0, idx - 1)] || nextTabs[0];
+          if (fallback) setActiveTabId(fallback.id);
+        }
+        return nextTabs;
+      });
+    },
+    [activeTab.id]
+  );
 
   useEffect(() => {
     const handleResize = () => {
@@ -38,6 +124,42 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  useEffect(() => {
+    const handleTabKeys = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 't') {
+        e.preventDefault();
+        openNewTab('new-tab');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'w') {
+        if (tabs.length > 1) {
+          e.preventDefault();
+          closeTab(activeTab.id);
+        }
+        return;
+      }
+      if (e.ctrlKey && e.key === 'Tab' && tabs.length > 1) {
+        e.preventDefault();
+        const currIdx = tabs.findIndex((t) => t.id === activeTab.id);
+        const delta = e.shiftKey ? -1 : 1;
+        const nextIdx = (currIdx + delta + tabs.length) % tabs.length;
+        setActiveTabId(tabs[nextIdx].id);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key)) {
+        const index = Number(e.key) - 1;
+        if (tabs[index]) {
+          e.preventDefault();
+          setActiveTabId(tabs[index].id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleTabKeys);
+    return () => window.removeEventListener('keydown', handleTabKeys);
+  }, [activeTab.id, closeTab, openNewTab, tabs]);
 
   const handleGenerateInvoice = (meta: FinalizeOrderMeta) => {
     const order = finalizeOrder(meta);
@@ -55,80 +177,141 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
         <Sidebar
           collapsed={collapsed}
           onToggle={handleToggleSidebar}
-          activeView={activeView}
+          activeView={activeTab.view}
           setActiveView={setActiveView}
-          activeCategory={activeCategory}
+          activeCategory={activeTab.category}
           setActiveCategory={setActiveCategory}
+          activeTableSection={activeTab.tableSection}
+          setActiveTableSection={setActiveTableSection}
+          onOpenInNewTab={openNewTab}
           onLogout={onLogout}
         />
 
-        <div
-          key={activeView}
-          className="flex-1 min-w-0 h-full flex overflow-hidden animate-view-switch"
-        >
-          {activeView === 'dashboard' && (
-            <DashboardPage
-              onViewOrder={setInvoiceOrder}
-              onToggleSidebar={handleToggleSidebar}
-              onNavigateOrders={() => setActiveView('orders')}
-            />
-          )}
+        <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+          <ChromeTabBar
+            tabs={tabs}
+            activeTabId={activeTab.id}
+            onSelectTab={setActiveTabId}
+            onCloseTab={closeTab}
+            onNewTab={() => openNewTab('new-tab')}
+            onReorderTabs={setTabs}
+          />
 
-          {activeView === 'billing' && (
-            <ItemsGrid
-              activeCategory={activeCategory}
-              setActiveCategory={setActiveCategory}
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-              onViewOrder={setInvoiceOrder}
-            />
-          )}
+          <div className="flex-1 min-h-0 w-full flex overflow-hidden relative">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`${activeTab.id}-${activeTab.view}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                className="flex-1 min-w-0 h-full flex overflow-hidden"
+              >
+                {activeTab.view === 'new-tab' && (
+                  <NewTabLaunchpad
+                    onToggleSidebar={handleToggleSidebar}
+                    onNavigate={(view, section) => {
+                      updateActiveTab({
+                        view,
+                        ...(section ? { tableSection: section } : {}),
+                      });
+                    }}
+                  />
+                )}
 
-          {activeView === 'orders' && (
-            <LiveOrdersPage
-              onViewOrder={setInvoiceOrder}
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-              onEditOrder={() => setActiveView('billing')}
-            />
-          )}
+                {activeTab.view === 'dashboard' && (
+                  <DashboardPage
+                    onViewOrder={setInvoiceOrder}
+                    onToggleSidebar={handleToggleSidebar}
+                    onNavigateOrders={() => setActiveView('orders')}
+                    onNavigateMenu={() => setActiveView('menu')}
+                    onNavigateTables={(section = 'dine-in') => {
+                      updateActiveTab({
+                        tableSection: section,
+                        view: 'table-orders',
+                      });
+                    }}
+                  />
+                )}
 
-          {activeView === 'insights' && (
-            <InsightsPage
-              onViewOrder={setInvoiceOrder}
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-            />
-          )}
+                {activeTab.view === 'billing' && (
+                  <>
+                    <ItemsGrid
+                      activeCategory={activeTab.category}
+                      setActiveCategory={setActiveCategory}
+                      onToggleSidebar={handleToggleSidebar}
+                      collapsed={collapsed}
+                      onViewOrder={setInvoiceOrder}
+                      onOpenTableManagement={(section = 'dine-in') => {
+                        updateActiveTab({
+                          tableSection: section,
+                          view: 'table-orders',
+                        });
+                      }}
+                    />
+                    <CartPanel onGenerateInvoice={handleGenerateInvoice} />
+                  </>
+                )}
 
-          {activeView === 'menu' && (
-            <MenuInventoryPage
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-            />
-          )}
+                {activeTab.view === 'table-orders' && (
+                  <TableOrderManagementPage
+                    activeSection={activeTab.tableSection}
+                    setActiveSection={setActiveTableSection}
+                    onNavigateToBilling={() => setActiveView('billing')}
+                    onViewOrder={setInvoiceOrder}
+                    onEditOrder={() => setActiveView('billing')}
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                  />
+                )}
 
-          {activeView === 'staff' && (
-            <StaffManagementPage
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-            />
-          )}
+                {activeTab.view === 'orders' && (
+                  <LiveOrdersPage
+                    onViewOrder={setInvoiceOrder}
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                    onEditOrder={() => setActiveView('billing')}
+                  />
+                )}
 
-          {activeView === 'settings' && (
-            <SettingsPage
-              onToggleSidebar={handleToggleSidebar}
-              collapsed={collapsed}
-            />
-          )}
+                {activeTab.view === 'insights' && (
+                  <InsightsPage
+                    onViewOrder={setInvoiceOrder}
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                  />
+                )}
+
+                {activeTab.view === 'menu' && (
+                  <MenuInventoryPage
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                  />
+                )}
+
+                {activeTab.view === 'staff' && (
+                  <StaffManagementPage
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                  />
+                )}
+
+                {activeTab.view === 'settings' && (
+                  <SettingsPage
+                    onToggleSidebar={handleToggleSidebar}
+                    collapsed={collapsed}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
-
-        {activeView === 'billing' && <CartPanel onGenerateInvoice={handleGenerateInvoice} />}
       </div>
 
       {invoiceOrder && (
         <InvoiceModal order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
       )}
+      <TableHoldModal />
     </div>
   );
 }
@@ -160,4 +343,3 @@ export default function App() {
     </AppErrorBoundary>
   );
 }
-

@@ -31,46 +31,23 @@ export default function ZoomControl() {
 
   return (
     <div ref={wrapperRef} className="relative flex items-center shrink-0">
-      <div
-        className={`flex items-center p-0.5 rounded-xl border shadow-2xs transition-all duration-200 ${
+      <button
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        title={`Display Zoom (${zoomLevel}%) · Ctrl + / Ctrl - / Ctrl 0`}
+        className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
           isCustomZoom || isOpen
-            ? 'bg-white border-bk-red/40 shadow-sm'
-            : 'bg-[#fffaf2] border-bk-gold/45 hover:border-bk-gold'
+            ? 'bg-red-50 text-bk-red border-bk-red/50 shadow-sm'
+            : 'bg-[#fffaf2] hover:bg-white text-bk-charcoal border-bk-gold/45 hover:border-bk-gold shadow-2xs'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => zoomOut(false)}
-          disabled={zoomLevel <= MIN_ZOOM}
-          title={`Zoom Out (${MIN_ZOOM}% min) · Ctrl -`}
-          className="p-1.5 rounded-lg text-bk-charcoal/75 hover:text-bk-red hover:bg-red-50 disabled:opacity-35 disabled:pointer-events-none transition active:scale-90 cursor-pointer"
-        >
-          <ZoomOut size={14} strokeWidth={2.4} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsOpen((v) => !v)}
-          title="Display Scale & Zoom Presets (Ctrl 0 to reset)"
-          className={`px-2 py-1 rounded-lg text-[11px] font-black tabular-nums transition active:scale-95 cursor-pointer flex items-center gap-1 ${
-            isCustomZoom
-              ? 'text-bk-red bg-red-50/80 hover:bg-red-100/80'
-              : 'text-bk-charcoal hover:bg-bk-gold/15'
-          }`}
-        >
-          <span>{zoomLevel}%</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => zoomIn(false)}
-          disabled={zoomLevel >= MAX_ZOOM}
-          title={`Zoom In (${MAX_ZOOM}% max) · Ctrl +`}
-          className="p-1.5 rounded-lg text-bk-charcoal/75 hover:text-bk-red hover:bg-red-50 disabled:opacity-35 disabled:pointer-events-none transition active:scale-90 cursor-pointer"
-        >
-          <ZoomIn size={14} strokeWidth={2.4} />
-        </button>
-      </div>
+        <ZoomIn size={16} strokeWidth={2.2} />
+        {isCustomZoom && (
+          <span className="absolute -bottom-1 -right-1 px-1 rounded bg-bk-red text-white text-[8px] font-black leading-tight tabular-nums border border-white">
+            {zoomLevel}%
+          </span>
+        )}
+      </button>
 
       {isOpen && (
         <div className="absolute right-0 top-full mt-2.5 w-72 bg-white border border-bk-gold/50 rounded-2xl shadow-[0_20px_48px_rgba(42,27,27,0.18)] z-[80] overflow-hidden animate-fadeSlideUp">
@@ -92,10 +69,28 @@ export default function ZoomControl() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => zoomOut(false)}
+                  disabled={zoomLevel <= MIN_ZOOM}
+                  title={`Zoom Out (${MIN_ZOOM}% min)`}
+                  className="p-1 rounded-lg bg-[#fffaf2] hover:bg-red-50 text-bk-charcoal/75 hover:text-bk-red border border-bk-gold/40 disabled:opacity-35 cursor-pointer"
+                >
+                  <ZoomOut size={12} />
+                </button>
                 <span className="text-xs font-black text-bk-red bg-red-50 border border-red-200 px-2 py-0.5 rounded-full tabular-nums">
                   {zoomLevel}%
                 </span>
+                <button
+                  type="button"
+                  onClick={() => zoomIn(false)}
+                  disabled={zoomLevel >= MAX_ZOOM}
+                  title={`Zoom In (${MAX_ZOOM}% max)`}
+                  className="p-1 rounded-lg bg-[#fffaf2] hover:bg-red-50 text-bk-charcoal/75 hover:text-bk-red border border-bk-gold/40 disabled:opacity-35 cursor-pointer"
+                >
+                  <ZoomIn size={12} />
+                </button>
                 {isCustomZoom && (
                   <button
                     type="button"

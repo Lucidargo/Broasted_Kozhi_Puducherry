@@ -1,6 +1,6 @@
 {
   "name": "bk-billing",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Broasted Kozhi Desktop Software",
   "author": "Lucidargo",
   "private": true,
@@ -61,6 +61,7 @@
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.41.0",
+    "motion": "^15.0.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "xlsx": "^0.18.5"

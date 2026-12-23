@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
+import { useEffect, useState, useCallback, useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { CATEGORIES as INITIAL_CATEGORIES } from '../data/menuData';
 import { INITIAL_STAFF, DEFAULT_SETTINGS, INITIAL_ORDERS } from '../data/defaultSeedData';
 import { BillingContext, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from './useBilling';
@@ -9,7 +9,7 @@ import {
   calculateDiscount,
 } from '../utils/paymentUtils';
 import { DEFAULT_PRICING_MODES } from '../utils/variantConfig';
-import { getNextInvoiceNo } from '../utils/invoiceUtils';
+import { getNextInvoiceNo, getNextTokenNo, parseInvoiceNo } from '../utils/invoiceUtils';
 import {
   DEFAULT_STAFF_ROLES,
   DEFAULT_STAFF_SHIFTS,
@@ -21,11 +21,15 @@ import type {
   BillingContextValue,
   CartItem,
   ComboOffer,
+  DiningTable,
   DiscountDraft,
   FinalizeOrderMeta,
+  HeldTableBill,
   MenuCategory,
   MenuItem,
   Order,
+  OrderType,
+  ParcelConfig,
   PricingMode,
   SplitDraft,
   StaffMember,
@@ -45,6 +49,22 @@ const CURRENT_USER_KEY = 'bk_current_user_v1';
 const ZOOM_KEY = 'bk_ui_zoom_v1';
 const PRICING_MODES_KEY = 'bk_pricing_modes_v1';
 const COMBO_OFFERS_KEY = 'bk_combo_offers_v1';
+const TABLES_KEY = 'bk_dining_tables_v1';
+const HELD_BILLS_KEY = 'bk_held_bills_v1';
+const PARCEL_CONFIG_KEY = 'bk_parcel_config_v1';
+const ORDER_TYPE_KEY = 'bk_order_type_v1';
+
+const DEFAULT_TABLES: DiningTable[] = Array.from({ length: 8 }, (_, idx) => ({
+  id: `table-${idx + 1}`,
+  name: `Table ${idx + 1}`,
+  seats: idx < 4 ? 4 : 6,
+}));
+
+const DEFAULT_PARCEL_CONFIG: ParcelConfig = {
+  enabled: true,
+  singleItemCharge: 10,
+  multiItemCharge: 20,
+};
 
 function clampZoom(val: unknown): number {
   const num = Number(val);
@@ -120,7 +140,15 @@ function loadOrders(): Order[] {
     const raw = localStorage.getItem(ORDERS_KEY);
     if (!raw) return INITIAL_ORDERS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as Order[]) : INITIAL_ORDERS;
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_ORDERS;
+    return (parsed as Order[]).map((o) => {
+      const inv = parseInvoiceNo(o?.invoiceNo);
+      const tok = Number(o?.tokenNo || 0);
+      if (inv && inv.isPrefixed && inv.seq < 1000 && tok >= 1000) {
+        return { ...o, tokenNo: inv.seq };
+      }
+      return o;
+    });
   } catch {
     return INITIAL_ORDERS;
   }
@@ -276,14 +304,271 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', handleZoomKeyDown);
   }, [zoomIn, zoomOut, resetZoom]);
 
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerNameState] = useState('');
+  const [customerPhone, setCustomerPhoneState] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({ source: null, value: '' });
   const [discountDraft, setDiscountDraft] = useState<DiscountDraft>({ type: 'amount', value: '' });
 
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [recentlyUpdatedInvoice, setRecentlyUpdatedInvoice] = useState<string | number | null>(null);
+
+  const [orderType, setOrderTypeState] = useState<OrderType>(() => {
+    try {
+      return localStorage.getItem(ORDER_TYPE_KEY) === 'take-away' ? 'take-away' : 'dine-in';
+    } catch {
+      return 'dine-in';
+    }
+  });
+
+  const [tables, setTables] = useState<DiningTable[]>(() => {
+    try {
+      const saved = localStorage.getItem(TABLES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_TABLES;
+  });
+
+  const [heldBills, setHeldBills] = useState<HeldTableBill[]>(() => {
+    try {
+      const saved = localStorage.getItem(HELD_BILLS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const list = parsed as HeldTableBill[];
+          const maxBkOrderSeq = orders.reduce((max, o) => {
+            const p = parseInvoiceNo(o?.invoiceNo);
+            return p && p.isPrefixed && p.seq > max ? p.seq : max;
+          }, 0);
+          if (maxBkOrderSeq < 1000 && list.some((h) => Number(h.tokenNo || 0) >= 1000)) {
+            let nextSeq = maxBkOrderSeq;
+            return list.map((h) => {
+              const t = Number(h.tokenNo || 0);
+              if (t >= 1000 || t <= 0) {
+                nextSeq += 1;
+                return { ...h, tokenNo: nextSeq };
+              }
+              return h;
+            });
+          }
+          return list;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+
+  const [parcelConfig, setParcelConfig] = useState<ParcelConfig>(() => {
+    try {
+      const saved = localStorage.getItem(PARCEL_CONFIG_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            enabled: parsed.enabled !== false,
+            singleItemCharge: Number.isFinite(Number(parsed.singleItemCharge))
+              ? Math.max(0, Number(parsed.singleItemCharge))
+              : 10,
+            multiItemCharge: Number.isFinite(Number(parsed.multiItemCharge))
+              ? Math.max(0, Number(parsed.multiItemCharge))
+              : 20,
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_PARCEL_CONFIG;
+  });
+
+  const [selectedTableId, setSelectedTableIdState] = useState<string | null>(null);
+  const [activeTokenNo, setActiveTokenNo] = useState<number | null>(null);
+  const [dineInGateTrigger, setDineInGateTrigger] = useState<number>(0);
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<OrderType | null>(null);
+  const [isTableModalOpen, setIsTableModalOpen] = useState(false);
+  const [tableModalTab, setTableModalTab] = useState<'tables' | 'held' | 'manage'>('tables');
+
+  const cartRef = useRef<CartItem[]>(cart);
+  const heldBillsRef = useRef<HeldTableBill[]>(heldBills);
+  const tablesRef = useRef<DiningTable[]>(tables);
+  const ordersRef = useRef<Order[]>(orders);
+  const dineInMetaRef = useRef({
+    orderType,
+    customerName,
+    customerPhone,
+    selectedTableId,
+    activeTokenNo,
+    editingOrder,
+    discountDraft,
+    paymentMode,
+  });
+
+  useEffect(() => {
+    cartRef.current = cart;
+    heldBillsRef.current = heldBills;
+    tablesRef.current = tables;
+    ordersRef.current = orders;
+    dineInMetaRef.current = {
+      orderType,
+      customerName,
+      customerPhone,
+      selectedTableId,
+      activeTokenNo,
+      editingOrder,
+      discountDraft,
+      paymentMode,
+    };
+  }, [
+    cart,
+    heldBills,
+    tables,
+    orders,
+    orderType,
+    customerName,
+    customerPhone,
+    selectedTableId,
+    activeTokenNo,
+    editingOrder,
+    discountDraft,
+    paymentMode,
+  ]);
+
+  const setSelectedTableId: Dispatch<SetStateAction<string | null>> = useCallback((nextOrUpdater) => {
+    setSelectedTableIdState((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      dineInMetaRef.current.selectedTableId = next;
+      return next;
+    });
+  }, []);
+
+  const setCustomerName: Dispatch<SetStateAction<string>> = useCallback((nextOrUpdater) => {
+    setCustomerNameState((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      dineInMetaRef.current.customerName = next;
+      return next;
+    });
+  }, []);
+
+  const setCustomerPhone: Dispatch<SetStateAction<string>> = useCallback((nextOrUpdater) => {
+    setCustomerPhoneState((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      dineInMetaRef.current.customerPhone = next;
+      return next;
+    });
+  }, []);
+
+  const setOrderType = useCallback(
+    (nextOrUpdater: OrderType | ((prev: OrderType) => OrderType)) => {
+      setOrderTypeState((prev) => {
+        const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+        dineInMetaRef.current.orderType = next;
+        try {
+          localStorage.setItem(ORDER_TYPE_KEY, next);
+        } catch {
+          // ignore
+        }
+        if (next === 'take-away') {
+          setSelectedTableIdState(null);
+          setActiveTokenNo(null);
+          dineInMetaRef.current.selectedTableId = null;
+          dineInMetaRef.current.activeTokenNo = null;
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TABLES_KEY, JSON.stringify(tables));
+      window.electronAPI?.writeFileData?.('tables.json', tables);
+    } catch {
+      // ignore
+    }
+  }, [tables]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HELD_BILLS_KEY, JSON.stringify(heldBills));
+      window.electronAPI?.writeFileData?.('held_bills.json', heldBills);
+    } catch {
+      // ignore
+    }
+  }, [heldBills]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PARCEL_CONFIG_KEY, JSON.stringify(parcelConfig));
+      window.electronAPI?.writeFileData?.('parcel_config.json', parcelConfig);
+    } catch {
+      // ignore
+    }
+  }, [parcelConfig]);
+
+  const updateParcelConfig = useCallback((patch: Partial<ParcelConfig>) => {
+    setParcelConfig((prev) => ({
+      ...prev,
+      ...patch,
+      singleItemCharge:
+        patch.singleItemCharge !== undefined
+          ? Math.max(0, roundCurrency(patch.singleItemCharge))
+          : prev.singleItemCharge,
+      multiItemCharge:
+        patch.multiItemCharge !== undefined
+          ? Math.max(0, roundCurrency(patch.multiItemCharge))
+          : prev.multiItemCharge,
+    }));
+  }, []);
+
+  const addTable = useCallback((name: string, seats = 4): DiningTable | null => {
+    const cleanName = name.trim();
+    if (!cleanName) return null;
+    const newTable: DiningTable = {
+      id: `table-${Date.now()}`,
+      name: cleanName,
+      seats: Math.max(1, Math.round(Number(seats) || 4)),
+    };
+    setTables((prev) => [...prev, newTable]);
+    return newTable;
+  }, []);
+
+  const updateTable = useCallback((id: string, patch: Partial<DiningTable>) => {
+    setTables((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              ...(patch.name !== undefined ? { name: patch.name.trim() || t.name } : {}),
+              ...(patch.seats !== undefined
+                ? { seats: Math.max(1, Math.round(Number(patch.seats) || t.seats)) }
+                : {}),
+            }
+          : t
+      )
+    );
+    if (patch.name?.trim()) {
+      const nextName = patch.name.trim();
+      setHeldBills((prev) =>
+        prev.map((b) => (b.tableId === id ? { ...b, tableName: nextName } : b))
+      );
+    }
+  }, []);
+
+  const deleteTable = useCallback((id: string) => {
+    setTables((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((t) => t.id !== id);
+    });
+    setSelectedTableId((prev) => (prev === id ? null : prev));
+  }, [setSelectedTableId]);
 
   const resetPaymentDraft = useCallback(() => {
     setPaymentMode('Cash');
@@ -294,6 +579,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const startEditOrder = useCallback((order: Order) => {
     if (!order) return;
     setEditingOrder(order);
+    setOrderTypeState(order.orderType === 'take-away' ? 'take-away' : 'dine-in');
+    setSelectedTableId(order.tableId || null);
+    setActiveTokenNo(order.tokenNo ?? null);
     setCart((order.items || []).map((it) => ({ ...it })));
     setCustomerName(order.customerName || '');
     setCustomerPhone(order.customerPhone || '');
@@ -321,16 +609,18 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setDiscountDraft({ type: 'amount', value: '' });
     }
     setIsCartOpen(true);
-  }, []);
+  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
 
   const cancelEditOrder = useCallback(() => {
     setEditingOrder(null);
     setCart([]);
     setCustomerName('');
     setCustomerPhone('');
+    setSelectedTableId(null);
+    setActiveTokenNo(null);
     resetPaymentDraft();
     setIsCartOpen(false);
-  }, [resetPaymentDraft]);
+  }, [resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]);
 
   useEffect(() => {
     localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
@@ -577,7 +867,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.5',
+      version: '1.0.7',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -790,29 +1080,116 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setComboOffers((prev) => prev.map((c) => (c.id === id ? { ...c, active: !c.active } : c)));
   }, []);
 
-  const addComboToCart = useCallback((offer: ComboOffer) => {
-    const key = `combo__${offer.id}`;
-    const summary = offer.items
-      .map((i) => `${i.qty}x ${i.name}${i.variant ? ` (${i.variant})` : ''}`)
-      .join(' + ');
-    setCart((prev) => {
-      const existing = prev.find((c) => c.key === key);
-      if (existing) {
-        return prev.map((c) => (c.key === key ? { ...c, qty: c.qty + 1 } : c));
+  const syncDineInHoldFromCart = useCallback((nextCart: CartItem[]) => {
+    const meta = dineInMetaRef.current;
+    if (
+      meta.orderType !== 'dine-in' ||
+      meta.editingOrder ||
+      !meta.customerPhone.trim() ||
+      !meta.customerName.trim()
+    ) {
+      return;
+    }
+
+    if (nextCart.length === 0) {
+      const currentHeld = heldBillsRef.current;
+      const cleanPhone = meta.customerPhone.trim();
+      const matchedHeld =
+        (meta.activeTokenNo !== null && currentHeld.find((h) => h.tokenNo === meta.activeTokenNo)) ||
+        currentHeld.find((h) => (h.customerPhone || '').trim() === cleanPhone) ||
+        null;
+      if (matchedHeld) {
+        const nextHeldList = currentHeld.filter((h) => h.id !== matchedHeld.id);
+        heldBillsRef.current = nextHeldList;
+        setHeldBills(nextHeldList);
       }
-      return [
-        ...prev,
-        {
-          key,
-          itemId: key,
-          name: offer.name,
-          variant: summary || 'Combo Offer',
-          unitPrice: roundCurrency(offer.comboPrice),
-          qty: 1,
-        },
-      ];
-    });
+      return;
+    }
+
+    const currentTables = tablesRef.current;
+    const currentHeld = heldBillsRef.current;
+    const currentOrders = ordersRef.current;
+    const firstFreeTable = currentTables.find(
+      (t) => !currentHeld.some((h) => h.tableId === t.id)
+    );
+    const targetTable =
+      currentTables.find((t) => t.id === meta.selectedTableId) || firstFreeTable || currentTables[0];
+    if (!targetTable) return;
+
+    const cleanPhone = meta.customerPhone.trim();
+    const cleanName = meta.customerName.trim();
+    const matchedHeld =
+      (meta.activeTokenNo !== null && currentHeld.find((h) => h.tokenNo === meta.activeTokenNo)) ||
+      currentHeld.find((h) => (h.customerPhone || '').trim() === cleanPhone) ||
+      null;
+
+    const resolvedToken =
+      meta.activeTokenNo ??
+      matchedHeld?.tokenNo ??
+      getNextTokenNo(currentOrders, currentHeld);
+
+    if (meta.selectedTableId !== targetTable.id) {
+      dineInMetaRef.current.selectedTableId = targetTable.id;
+      setSelectedTableIdState(targetTable.id);
+    }
+    if (meta.activeTokenNo !== resolvedToken) {
+      dineInMetaRef.current.activeTokenNo = resolvedToken;
+      setActiveTokenNo(resolvedToken);
+    }
+
+    const nowIso = new Date().toISOString();
+    const discVal = meta.discountDraft.value !== '' ? meta.discountDraft : undefined;
+    const syncedHeld: HeldTableBill = {
+      id: matchedHeld?.id || `held-${Date.now()}`,
+      tableId: targetTable.id,
+      tableName: targetTable.name,
+      tokenNo: resolvedToken,
+      items: nextCart.map((c) => ({ ...c })),
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      discount: discVal,
+      paymentMode: meta.paymentMode || 'Cash',
+      tableStatus: matchedHeld?.tableStatus,
+      heldAt: matchedHeld?.heldAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const idx = currentHeld.findIndex((h) => h.id === syncedHeld.id);
+    const nextHeldList =
+      idx >= 0
+        ? currentHeld.map((h) => (h.id === syncedHeld.id ? syncedHeld : h))
+        : [syncedHeld, ...currentHeld];
+    heldBillsRef.current = nextHeldList;
+    setHeldBills(nextHeldList);
   }, []);
+
+  const addComboToCart = useCallback(
+    (offer: ComboOffer) => {
+      const key = `combo__${offer.id}`;
+      const summary = offer.items
+        .map((i) => `${i.qty}x ${i.name}${i.variant ? ` (${i.variant})` : ''}`)
+        .join(' + ');
+      const prev = cartRef.current;
+      const existing = prev.find((c) => c.key === key);
+      const nextCart = existing
+        ? prev.map((c) => (c.key === key ? { ...c, qty: c.qty + 1 } : c))
+        : [
+            ...prev,
+            {
+              key,
+              itemId: key,
+              name: offer.name,
+              variant: summary || 'Combo Offer',
+              unitPrice: roundCurrency(offer.comboPrice),
+              qty: 1,
+            },
+          ];
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncDineInHoldFromCart(nextCart);
+    },
+    [syncDineInHoldFromCart]
+  );
 
   const deleteMenuItem = useCallback((itemId: string) => {
     setCategories((prev) =>
@@ -866,79 +1243,504 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setCategories((prev) => prev.filter((c) => c.id !== categoryId));
   }, []);
 
-  const addToCart = useCallback((item: MenuItem, variant: string | null, price: number) => {
-    const key = `${item.id}__${variant || 'flat'}`;
-    setCart((prev) => {
+  const addToCart = useCallback(
+    (item: MenuItem, variant: string | null, price: number) => {
+      const key = `${item.id}__${variant || 'flat'}`;
+      const prev = cartRef.current;
       const existing = prev.find((c) => c.key === key);
-      if (existing) {
-        return prev.map((c) => (c.key === key ? { ...c, qty: c.qty + 1 } : c));
-      }
-      return [
-        ...prev,
-        { key, itemId: item.id, name: item.name, variant: variant || null, unitPrice: price, qty: 1 },
-      ];
-    });
-  }, []);
+      const nextCart = existing
+        ? prev.map((c) => (c.key === key ? { ...c, qty: c.qty + 1 } : c))
+        : [
+            ...prev,
+            { key, itemId: item.id, name: item.name, variant: variant || null, unitPrice: price, qty: 1 },
+          ];
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncDineInHoldFromCart(nextCart);
+    },
+    [syncDineInHoldFromCart]
+  );
 
   const updateCartItemVariant = useCallback(
     (oldKey: string, newVariant: string) => {
-      setCart((prev) => {
-        const targetItem = prev.find((c) => c.key === oldKey);
-        if (!targetItem || targetItem.variant === newVariant) return prev;
+      const prev = cartRef.current;
+      const targetItem = prev.find((c) => c.key === oldKey);
+      if (!targetItem || targetItem.variant === newVariant) return;
 
-        const itemId = targetItem.itemId || oldKey.split('__')[0];
-        const newKey = `${itemId}__${newVariant}`;
+      const itemId = targetItem.itemId || oldKey.split('__')[0];
+      const newKey = `${itemId}__${newVariant}`;
 
-        let newPrice = targetItem.unitPrice;
-        categories.forEach((cat) => {
-          const found = cat.items.find((i) => i.id === itemId);
-          if (found && found.prices && found.prices[newVariant] !== undefined) {
-            newPrice = found.prices[newVariant];
-          }
-        });
-
-        const existingIndex = prev.findIndex((c) => c.key === newKey);
-        if (existingIndex >= 0 && newKey !== oldKey) {
-          return prev
-            .map((c) => (c.key === newKey ? { ...c, qty: c.qty + targetItem.qty } : c))
-            .filter((c) => c.key !== oldKey);
+      let newPrice = targetItem.unitPrice;
+      categories.forEach((cat) => {
+        const found = cat.items.find((i) => i.id === itemId);
+        if (found && found.prices && found.prices[newVariant] !== undefined) {
+          newPrice = found.prices[newVariant];
         }
-        return prev.map((c) =>
-          c.key === oldKey ? { ...c, key: newKey, variant: newVariant, unitPrice: newPrice } : c
-        );
       });
+
+      const existingIndex = prev.findIndex((c) => c.key === newKey);
+      const nextCart =
+        existingIndex >= 0 && newKey !== oldKey
+          ? prev
+              .map((c) => (c.key === newKey ? { ...c, qty: c.qty + targetItem.qty } : c))
+              .filter((c) => c.key !== oldKey)
+          : prev.map((c) =>
+              c.key === oldKey ? { ...c, key: newKey, variant: newVariant, unitPrice: newPrice } : c
+            );
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncDineInHoldFromCart(nextCart);
     },
-    [categories]
+    [categories, syncDineInHoldFromCart]
   );
 
-  const updateQty = useCallback((key: string, qty: number) => {
-    setCart((prev) => {
-      if (qty <= 0) return prev.filter((c) => c.key !== key);
-      return prev.map((c) => (c.key === key ? { ...c, qty } : c));
-    });
-  }, []);
+  const updateQty = useCallback(
+    (key: string, qty: number) => {
+      const prev = cartRef.current;
+      const nextCart =
+        qty <= 0
+          ? prev.filter((c) => c.key !== key)
+          : prev.map((c) => (c.key === key ? { ...c, qty } : c));
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncDineInHoldFromCart(nextCart);
+    },
+    [syncDineInHoldFromCart]
+  );
 
-  const removeFromCart = useCallback((key: string) => {
-    setCart((prev) => prev.filter((c) => c.key !== key));
-  }, []);
+  const removeFromCart = useCallback(
+    (key: string) => {
+      const prev = cartRef.current;
+      const nextCart = prev.filter((c) => c.key !== key);
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncDineInHoldFromCart(nextCart);
+    },
+    [syncDineInHoldFromCart]
+  );
 
   const clearCart = useCallback(() => {
+    cartRef.current = [];
     setCart([]);
+    setCustomerName('');
+    setCustomerPhone('');
     setSplitDraft({ source: null, value: '' });
     setDiscountDraft({ type: 'amount', value: '' });
-  }, []);
+    setSelectedTableId(null);
+    setActiveTokenNo(null);
+    dineInMetaRef.current.activeTokenNo = null;
+  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
+
+  const allocateNextTokenNo = useCallback(() => {
+    return getNextTokenNo(orders, heldBills);
+  }, [orders, heldBills]);
+
+  const holdCurrentBill = useCallback(
+    (explicitTableId?: string): HeldTableBill | null => {
+      if (cart.length === 0) return null;
+      const firstFreeTable = tables.find(
+        (t) => !heldBills.some((h) => h.tableId === t.id)
+      );
+      const targetTableId =
+        explicitTableId || selectedTableId || firstFreeTable?.id || tables[0]?.id;
+      const targetTable = tables.find((t) => t.id === targetTableId) || tables[0];
+      if (!targetTable) return null;
+
+      const existingForTable = heldBills.find((h) => h.tableId === targetTable.id);
+      const tokenNo =
+        activeTokenNo ?? existingForTable?.tokenNo ?? allocateNextTokenNo();
+      const nowIso = new Date().toISOString();
+
+      let mergedItems = cart.map((c) => ({ ...c }));
+      if (existingForTable && activeTokenNo !== existingForTable.tokenNo) {
+        const combined = [...existingForTable.items.map((c) => ({ ...c }))];
+        cart.forEach((incoming) => {
+          const idx = combined.findIndex((x) => x.key === incoming.key);
+          if (idx >= 0) {
+            combined[idx] = { ...combined[idx], qty: combined[idx].qty + incoming.qty };
+          } else {
+            combined.push({ ...incoming });
+          }
+        });
+        mergedItems = combined;
+      }
+
+      const nextHeld: HeldTableBill = {
+        id: existingForTable?.id || `held-${Date.now()}`,
+        tableId: targetTable.id,
+        tableName: targetTable.name,
+        tokenNo,
+        items: mergedItems,
+        customerName: customerName.trim() || existingForTable?.customerName || '',
+        customerPhone: customerPhone.trim() || existingForTable?.customerPhone || '',
+        discount: discountDraft.value !== '' ? discountDraft : existingForTable?.discount,
+        paymentMode: paymentMode || existingForTable?.paymentMode || 'Cash',
+        heldAt: existingForTable?.heldAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      setHeldBills((prev) => {
+        const exists = prev.some((h) => h.tableId === targetTable.id);
+        if (exists) {
+          return prev.map((h) => (h.tableId === targetTable.id ? nextHeld : h));
+        }
+        return [nextHeld, ...prev];
+      });
+
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      resetPaymentDraft();
+      setSelectedTableId(null);
+      setActiveTokenNo(null);
+      setIsCartOpen(false);
+      return nextHeld;
+    },
+    [
+      cart,
+      selectedTableId,
+      tables,
+      heldBills,
+      activeTokenNo,
+      allocateNextTokenNo,
+      customerName,
+      customerPhone,
+      discountDraft,
+      paymentMode,
+      resetPaymentDraft,
+      setCustomerName,
+      setCustomerPhone,
+      setSelectedTableId,
+    ]
+  );
+
+  const requestOrderTypeSwitch = useCallback(
+    (nextMode: OrderType) => {
+      if (nextMode === orderType) return;
+      if (cart.length === 0) {
+        if (nextMode === 'take-away') {
+          setCustomerName('');
+          setCustomerPhone('');
+        }
+        setOrderType(nextMode);
+        return;
+      }
+      // Dine-In items with a checked-in customer are already auto-held safely in heldBills:
+      // switching to Take Away opens a fresh 0-item Take-Away bill immediately without asking.
+      if (orderType === 'dine-in' && nextMode === 'take-away') {
+        cartRef.current = [];
+        dineInMetaRef.current.activeTokenNo = null;
+        dineInMetaRef.current.selectedTableId = null;
+        dineInMetaRef.current.customerName = '';
+        dineInMetaRef.current.customerPhone = '';
+        setCart([]);
+        setCustomerName('');
+        setCustomerPhone('');
+        resetPaymentDraft();
+        setSelectedTableId(null);
+        setActiveTokenNo(null);
+        setOrderType('take-away');
+        setIsCartOpen(false);
+        return;
+      }
+      setPendingModeSwitch(nextMode);
+    },
+    [orderType, cart.length, resetPaymentDraft, setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]
+  );
+
+  const convertHeldToTakeAway = useCallback(
+    (heldId?: string) => {
+      const currentHeld = heldBillsRef.current;
+      const meta = dineInMetaRef.current;
+      const target =
+        (heldId && currentHeld.find((h) => h.id === heldId)) ||
+        (meta.activeTokenNo !== null && currentHeld.find((h) => h.tokenNo === meta.activeTokenNo)) ||
+        (meta.customerPhone.trim()
+          ? currentHeld.find((h) => (h.customerPhone || '').trim() === meta.customerPhone.trim())
+          : null) ||
+        null;
+
+      if (target) {
+        const nextHeldList = currentHeld.filter((h) => h.id !== target.id);
+        heldBillsRef.current = nextHeldList;
+        setHeldBills(nextHeldList);
+
+        const movedItems = target.items.map((it) => ({ ...it }));
+        cartRef.current = movedItems;
+        setCart(movedItems);
+
+        const movedName = target.customerName || '';
+        const movedPhone = target.customerPhone || '';
+        const movedDiscount = target.discount || { type: 'amount' as const, value: '' };
+        const movedPayment = target.paymentMode || 'Cash';
+
+        dineInMetaRef.current = {
+          ...dineInMetaRef.current,
+          orderType: 'take-away',
+          selectedTableId: null,
+          activeTokenNo: null,
+          customerName: movedName,
+          customerPhone: movedPhone,
+          paymentMode: movedPayment,
+          discountDraft: movedDiscount,
+        };
+        setCustomerNameState(movedName);
+        setCustomerPhoneState(movedPhone);
+        setPaymentMode(movedPayment);
+        setDiscountDraft(movedDiscount);
+        setSplitDraft({ source: null, value: '' });
+      } else {
+        dineInMetaRef.current = {
+          ...dineInMetaRef.current,
+          orderType: 'take-away',
+          selectedTableId: null,
+          activeTokenNo: null,
+        };
+      }
+
+      setSelectedTableIdState(null);
+      setActiveTokenNo(null);
+      setOrderType('take-away');
+    },
+    [setOrderType]
+  );
+
+  const assignDineInCustomerAndTable = useCallback(
+    (phone: string, name: string, tableId: string | null) => {
+      const cleanPhone = phone.replace(/\D/g, '').trim();
+      const cleanName = name.trim();
+      const resolvedTableId = tableId || tablesRef.current[0]?.id || null;
+
+      dineInMetaRef.current = {
+        ...dineInMetaRef.current,
+        orderType: 'dine-in',
+        customerPhone: cleanPhone,
+        customerName: cleanName,
+        selectedTableId: resolvedTableId,
+      };
+      setOrderType('dine-in');
+      setCustomerPhoneState(cleanPhone);
+      setCustomerNameState(cleanName);
+      setSelectedTableIdState(resolvedTableId);
+
+      if (cartRef.current.length > 0 && cleanPhone && cleanName) {
+        syncDineInHoldFromCart(cartRef.current);
+      }
+    },
+    [setOrderType, syncDineInHoldFromCart]
+  );
+
+  const moveTakeAwayToDineIn = useCallback(() => {
+    const meta = dineInMetaRef.current;
+    dineInMetaRef.current = {
+      ...dineInMetaRef.current,
+      orderType: 'dine-in',
+    };
+    setOrderType('dine-in');
+    setPendingModeSwitch(null);
+
+    const hasDetails = Boolean(
+      meta.customerPhone.trim() && meta.customerName.trim() && meta.selectedTableId
+    );
+    if (hasDetails && cartRef.current.length > 0) {
+      syncDineInHoldFromCart(cartRef.current);
+      return;
+    }
+    setIsCartOpen(false);
+    setDineInGateTrigger((n) => n + 1);
+  }, [setOrderType, syncDineInHoldFromCart]);
+
+  const resolveModeSwitch = useCallback(
+    (decision: 'hold-and-new' | 'clear-and-new' | 'keep-items' | 'cancel') => {
+      const targetMode = pendingModeSwitch;
+      setPendingModeSwitch(null);
+      if (!targetMode || decision === 'cancel') return;
+
+      if (decision === 'hold-and-new') {
+        holdCurrentBill();
+        setCustomerName('');
+        setCustomerPhone('');
+        setOrderType(targetMode);
+        setIsCartOpen(false);
+        return;
+      }
+      if (decision === 'clear-and-new') {
+        cartRef.current = [];
+        dineInMetaRef.current.activeTokenNo = null;
+        setCart([]);
+        setCustomerName('');
+        setCustomerPhone('');
+        resetPaymentDraft();
+        setSelectedTableId(null);
+        setActiveTokenNo(null);
+        setOrderType(targetMode);
+        setIsCartOpen(false);
+        return;
+      }
+      if (decision === 'keep-items') {
+        if (targetMode === 'take-away') {
+          convertHeldToTakeAway();
+          return;
+        }
+        moveTakeAwayToDineIn();
+      }
+    },
+    [
+      pendingModeSwitch,
+      holdCurrentBill,
+      convertHeldToTakeAway,
+      moveTakeAwayToDineIn,
+      resetPaymentDraft,
+      setCustomerName,
+      setCustomerPhone,
+      setOrderType,
+      setSelectedTableId,
+    ]
+  );
+
+  const resumeHeldBill = useCallback((heldId: string, openCart = false) => {
+    const target = heldBills.find((h) => h.id === heldId);
+    if (!target) return;
+    const resumedItems = target.items.map((it) => ({ ...it }));
+    cartRef.current = resumedItems;
+    dineInMetaRef.current = {
+      ...dineInMetaRef.current,
+      orderType: 'dine-in',
+      editingOrder: null,
+      selectedTableId: target.tableId,
+      activeTokenNo: target.tokenNo,
+      customerName: target.customerName || '',
+      customerPhone: target.customerPhone || '',
+      paymentMode: target.paymentMode || 'Cash',
+      discountDraft: target.discount || { type: 'amount', value: '' },
+    };
+    setEditingOrder(null);
+    setOrderType('dine-in');
+    setSelectedTableId(target.tableId);
+    setActiveTokenNo(target.tokenNo);
+    setCart(resumedItems);
+    setCustomerName(target.customerName || '');
+    setCustomerPhone(target.customerPhone || '');
+    setPaymentMode(target.paymentMode || 'Cash');
+    setDiscountDraft(target.discount || { type: 'amount', value: '' });
+    setSplitDraft({ source: null, value: '' });
+    setIsTableModalOpen(false);
+    setIsCartOpen(openCart);
+  }, [heldBills, setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]);
+
+  const deleteHeldBill = useCallback((heldId: string) => {
+    const target = heldBills.find((h) => h.id === heldId);
+    setHeldBills((prev) => prev.filter((h) => h.id !== heldId));
+    if (
+      target &&
+      ((selectedTableId === target.tableId && activeTokenNo === target.tokenNo) ||
+        (customerPhone.trim() && customerPhone.trim() === (target.customerPhone || '').trim()))
+    ) {
+      cartRef.current = [];
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      resetPaymentDraft();
+      setSelectedTableId(null);
+      setActiveTokenNo(null);
+      dineInMetaRef.current.activeTokenNo = null;
+    }
+  }, [heldBills, selectedTableId, activeTokenNo, customerPhone, resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]);
+
+  const updateHeldBill = useCallback(
+    (heldId: string, patch: Partial<HeldTableBill>) => {
+      setHeldBills((prev) =>
+        prev.map((h) =>
+          h.id === heldId
+            ? { ...h, ...patch, updatedAt: new Date().toISOString() }
+            : h
+        )
+      );
+    },
+    []
+  );
+
+  const switchHeldTable = useCallback(
+    (heldId: string, newTableId: string): boolean => {
+      const targetBill = heldBillsRef.current.find((h) => h.id === heldId);
+      const targetTable = tablesRef.current.find((t) => t.id === newTableId);
+      if (!targetBill || !targetTable || targetBill.tableId === newTableId) {
+        return false;
+      }
+      const isOccupiedByOther = heldBillsRef.current.some(
+        (h) => h.tableId === newTableId && h.id !== heldId
+      );
+      if (isOccupiedByOther) {
+        return false;
+      }
+
+      const nextHeldList = heldBillsRef.current.map((h) =>
+        h.id === heldId
+          ? {
+              ...h,
+              tableId: targetTable.id,
+              tableName: targetTable.name,
+              updatedAt: new Date().toISOString(),
+            }
+          : h
+      );
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+
+      const isActiveBill =
+        (activeTokenNo !== null && targetBill.tokenNo === activeTokenNo) ||
+        selectedTableId === targetBill.tableId ||
+        (customerPhone.trim() &&
+          customerPhone.trim() === (targetBill.customerPhone || '').trim());
+
+      if (isActiveBill) {
+        dineInMetaRef.current.selectedTableId = targetTable.id;
+        setSelectedTableId(targetTable.id);
+      }
+      return true;
+    },
+    [activeTokenNo, customerPhone, selectedTableId, setSelectedTableId]
+  );
 
   const cartSubtotal = roundCurrency(cart.reduce((sum, c) => sum + c.unitPrice * c.qty, 0));
-  const discountSummary = calculateDiscount(cartSubtotal, discountDraft);
-  const cartTotal = discountSummary.netTotal;
   const cartCount = cart.reduce((sum, c) => sum + c.qty, 0);
+  const parcelCharge =
+    orderType === 'take-away' && parcelConfig.enabled && cartCount > 0
+      ? roundCurrency(cartCount === 1 ? parcelConfig.singleItemCharge : parcelConfig.multiItemCharge)
+      : 0;
+  const discountSummary = calculateDiscount(cartSubtotal, discountDraft);
+  const cartTotal = roundCurrency(Math.max(0, discountSummary.netTotal + parcelCharge));
 
   const finalizeOrder = useCallback(
-    ({ paymentMode: nextMode, paymentSplit, customerName: cName, customerPhone: cPhone, discount }: FinalizeOrderMeta): Order => {
+    ({
+      paymentMode: nextMode,
+      paymentSplit,
+      customerName: cName,
+      customerPhone: cPhone,
+      discount,
+      orderType: metaOrderType,
+      tableId: metaTableId,
+      tableName: metaTableName,
+      tokenNo: metaTokenNo,
+      parcelCharge: metaParcelCharge,
+    }: FinalizeOrderMeta): Order => {
       const now = new Date();
       const resolvedMode = nextMode || 'Cash';
+      const resolvedOrderType: OrderType = metaOrderType || orderType;
+      const resolvedParcel =
+        resolvedOrderType === 'take-away'
+          ? roundCurrency(metaParcelCharge ?? parcelCharge)
+          : 0;
       const resolvedDiscount = calculateDiscount(cartSubtotal, discount || discountDraft);
-      const finalTotal = resolvedDiscount.netTotal;
+      const finalTotal = roundCurrency(Math.max(0, resolvedDiscount.netTotal + resolvedParcel));
+      const resolvedTableId =
+        resolvedOrderType === 'dine-in' ? (metaTableId ?? selectedTableId ?? undefined) : undefined;
+      const resolvedTableName =
+        resolvedOrderType === 'dine-in'
+          ? metaTableName ||
+            tables.find((t) => t.id === resolvedTableId)?.name ||
+            undefined
+          : undefined;
       const normalizedSplit =
         resolvedMode === SPLIT_PAYMENT_MODE && paymentSplit
           ? {
@@ -976,6 +1778,11 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           discountAmount: resolvedDiscount.amount,
           discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
           discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
+          parcelCharge: resolvedParcel,
+          orderType: resolvedOrderType,
+          tableId: resolvedTableId,
+          tableName: resolvedTableName,
+          tokenNo: metaTokenNo ?? editingOrder.tokenNo,
           total: finalTotal,
         };
         setOrders((prev) =>
@@ -988,6 +1795,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       }
 
       const invoiceNo = getNextInvoiceNo(orders, now);
+      const resolvedToken =
+        metaTokenNo ?? activeTokenNo ?? parseInvoiceNo(invoiceNo)?.seq ?? undefined;
       const order: Order = {
         invoiceNo,
         date: now.toISOString(),
@@ -1000,13 +1809,94 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         discountAmount: resolvedDiscount.amount,
         discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
         discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
+        parcelCharge: resolvedParcel,
+        orderType: resolvedOrderType,
+        tableId: resolvedTableId,
+        tableName: resolvedTableName,
+        tokenNo: resolvedToken,
         total: finalTotal,
       };
       setOrders((prev) => [order, ...prev]);
       localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+      if (resolvedTableId) {
+        setHeldBills((prev) => prev.filter((h) => h.tableId !== resolvedTableId));
+      }
+      setSelectedTableId(null);
+      setActiveTokenNo(null);
       return order;
     },
-    [cart, cartSubtotal, discountDraft, orders, editingOrder]
+    [
+      cart,
+      cartSubtotal,
+      discountDraft,
+      orders,
+      editingOrder,
+      orderType,
+      parcelCharge,
+      selectedTableId,
+      tables,
+      activeTokenNo,
+      setSelectedTableId,
+    ]
+  );
+
+  const settleHeldBill = useCallback(
+    (heldId: string, meta?: FinalizeOrderMeta): Order | null => {
+      const target = heldBills.find((h) => h.id === heldId);
+      if (!target) return null;
+      const now = new Date();
+      const subtotal = roundCurrency(
+        target.items.reduce((sum, c) => sum + c.unitPrice * c.qty, 0)
+      );
+      const discDraft = meta?.discount ?? target.discount ?? { type: 'amount', value: '' };
+      const resolvedDiscount = calculateDiscount(subtotal, discDraft);
+      const resolvedOrderType: OrderType = meta?.orderType || 'dine-in';
+      const resolvedParcel =
+        resolvedOrderType === 'take-away' ? roundCurrency(meta?.parcelCharge ?? 0) : 0;
+      const total = roundCurrency(Math.max(0, resolvedDiscount.netTotal + resolvedParcel));
+      const resolvedMode = meta?.paymentMode || target.paymentMode || 'Cash';
+      const normalizedSplit =
+        resolvedMode === SPLIT_PAYMENT_MODE && meta?.paymentSplit
+          ? {
+              cash: roundCurrency(meta.paymentSplit.cash),
+              upi: roundCurrency(meta.paymentSplit.upi),
+            }
+          : null;
+
+      const invoiceNo = getNextInvoiceNo(orders, now);
+      const order: Order = {
+        invoiceNo,
+        date: now.toISOString(),
+        paymentMode: resolvedMode,
+        paymentSplit: normalizedSplit,
+        customerName: (meta?.customerName ?? target.customerName)?.trim() || 'Walk-in Customer',
+        customerPhone: (meta?.customerPhone ?? target.customerPhone)?.trim() || '',
+        items: target.items.map((c) => ({ ...c })),
+        subtotal,
+        discountAmount: resolvedDiscount.amount,
+        discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
+        discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
+        parcelCharge: resolvedParcel,
+        orderType: meta?.orderType || 'dine-in',
+        tableId: target.tableId,
+        tableName: target.tableName,
+        tokenNo: target.tokenNo,
+        total,
+      };
+      setOrders((prev) => [order, ...prev]);
+      localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+      setHeldBills((prev) => prev.filter((h) => h.id !== heldId));
+      if (selectedTableId === target.tableId && activeTokenNo === target.tokenNo) {
+        setCart([]);
+        setCustomerName('');
+        setCustomerPhone('');
+        resetPaymentDraft();
+        setSelectedTableId(null);
+        setActiveTokenNo(null);
+      }
+      return order;
+    },
+    [heldBills, orders, selectedTableId, activeTokenNo, resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]
   );
 
   const deleteOrder = useCallback(
@@ -1031,8 +1921,38 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     removeFromCart,
     clearCart,
     cartSubtotal,
+    parcelCharge,
     cartTotal,
     cartCount,
+    orderType,
+    setOrderType,
+    pendingModeSwitch,
+    requestOrderTypeSwitch,
+    resolveModeSwitch,
+    tables,
+    selectedTableId,
+    setSelectedTableId,
+    activeTokenNo,
+    heldBills,
+    isTableModalOpen,
+    setIsTableModalOpen,
+    tableModalTab,
+    setTableModalTab,
+    parcelConfig,
+    updateParcelConfig,
+    addTable,
+    updateTable,
+    deleteTable,
+    holdCurrentBill,
+    resumeHeldBill,
+    updateHeldBill,
+    switchHeldTable,
+    convertHeldToTakeAway,
+    moveTakeAwayToDineIn,
+    assignDineInCustomerAndTable,
+    dineInGateTrigger,
+    settleHeldBill,
+    deleteHeldBill,
     discountDraft,
     setDiscountDraft,
     discountSummary,

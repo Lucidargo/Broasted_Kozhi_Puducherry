@@ -22,6 +22,8 @@ import {
   AlertTriangle,
   Wallet,
   ReceiptText,
+  UtensilsCrossed,
+  Package,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import { exportOrdersToExcel } from '../utils/excelExport';
@@ -38,6 +40,11 @@ import {
 import type { Order } from '../types/billing';
 
 type OrdersPeriod = 'Today' | 'Yesterday' | 'All' | 'Updated' | 'Custom';
+type OrderModeFilter = 'All' | 'dine-in' | 'take-away';
+
+function resolveOrderMode(o: Order): 'dine-in' | 'take-away' {
+  return o.orderType || (Number(o.parcelCharge || 0) > 0 ? 'take-away' : 'dine-in');
+}
 
 function SplitRing({ cashPct, size = 40, strokeWidth = 4 }: { cashPct: number; size?: number; strokeWidth?: number }) {
   const radius = (size - strokeWidth) / 2;
@@ -97,6 +104,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
     useBilling();
   const [query, setQuery] = useState('');
   const [payment, setPayment] = useState('All');
+  const [orderModeFilter, setOrderModeFilter] = useState<OrderModeFilter>('All');
 
   const [period, setPeriod] = useState<OrdersPeriod>(() => {
     try {
@@ -165,12 +173,15 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
 
     return orders.filter((o) => {
       if (payment !== 'All' && o.paymentMode !== payment) return false;
+      if (orderModeFilter !== 'All' && resolveOrderMode(o) !== orderModeFilter) return false;
       if (query) {
         const q = query.toLowerCase();
         const inItems = o.items.some((it) => it.name.toLowerCase().includes(q));
         const inMeta =
           String(o.invoiceNo).toLowerCase().includes(q) ||
           formatDisplayInvoiceNo(o.invoiceNo).toLowerCase().includes(q) ||
+          String(o.tokenNo || '').toLowerCase().includes(q) ||
+          (o.tableName || '').toLowerCase().includes(q) ||
           (o.customerName || '').toLowerCase().includes(q) ||
           (o.customerPhone || '').toLowerCase().includes(q) ||
           (o.paymentMode || '').toLowerCase().includes(q);
@@ -192,7 +203,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
 
       return true;
     });
-  }, [orders, query, payment, period, from, to]);
+  }, [orders, query, payment, orderModeFilter, period, from, to]);
 
   const totalRevenue = filtered.reduce((s, o) => s + (Number(o.total) || 0), 0);
   const avgBill = filtered.length > 0 ? totalRevenue / filtered.length : 0;
@@ -217,7 +228,8 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
       ? Math.round((paymentSummary.cash / (paymentSummary.cash + paymentSummary.upi)) * 100)
       : 0;
 
-  const hasActiveFilters = period !== 'Today' || from || to || payment !== 'All' || query;
+  const hasActiveFilters =
+    period !== 'Today' || from || to || payment !== 'All' || orderModeFilter !== 'All' || query;
 
   const formatDateTime = (dateStr: string) => {
     if (!dateStr) return '—' as const;
@@ -274,6 +286,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                   onClick={() => {
                     handleSetPeriod('Today');
                     setPayment('All');
+                    setOrderModeFilter('All');
                     setQuery('');
                     setFrom('');
                     setTo('');
@@ -442,6 +455,39 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
             </button>
           </div>
 
+          {/* Order Mode Filteration (All / Dine In / Take Away) */}
+          <div className="flex items-center gap-1 bg-[#fffaf2] p-1 rounded-xl border border-bk-gold/35 shrink-0">
+            {(
+              [
+                { id: 'All', label: 'All Modes', icon: Filter },
+                { id: 'dine-in', label: 'Dine In', icon: UtensilsCrossed },
+                { id: 'take-away', label: 'Take Away', icon: Package },
+              ] as const
+            ).map((modeOpt) => {
+              const IconComp = modeOpt.icon;
+              const active = orderModeFilter === modeOpt.id;
+              return (
+                <button
+                  key={modeOpt.id}
+                  type="button"
+                  onClick={() => setOrderModeFilter(modeOpt.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-all duration-200 active:scale-95 whitespace-nowrap cursor-pointer ${
+                    active
+                      ? modeOpt.id === 'dine-in'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : modeOpt.id === 'take-away'
+                        ? 'bg-amber-600 text-white shadow-sm'
+                        : 'bg-[#1f1f1f] text-white shadow-sm'
+                      : 'text-bk-charcoal/70 hover:text-bk-charcoal hover:bg-white'
+                  }`}
+                >
+                  <IconComp size={12.5} />
+                  <span>{modeOpt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <select
             value={payment}
             onChange={(e) => setPayment(e.target.value)}
@@ -497,6 +543,7 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                 <thead className="sticky top-0 z-20">
                   <tr className="bg-gradient-to-r from-[#fff8ec] via-[#fdf4e4] to-[#fff8ec] text-bk-charcoal/70 text-[10.5px] uppercase tracking-wider font-extrabold">
                     <th className="text-left px-4 py-3.5 border-b border-bk-gold/30">Invoice</th>
+                    <th className="text-left px-4 py-3.5 border-b border-bk-gold/30">Order Mode</th>
                     <th className="text-left px-4 py-3.5 border-b border-bk-gold/30">Date &amp; Time</th>
                     <th className="text-left px-4 py-3.5 border-b border-bk-gold/30">Customer</th>
                     <th className="text-left px-4 py-3.5 border-b border-bk-gold/30">Contact No</th>
@@ -538,6 +585,30 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                               </span>
                             )}
                           </div>
+                        </td>
+
+                        <td className="px-4 py-3 whitespace-nowrap border-b border-gray-100">
+                          {resolveOrderMode(o) === 'take-away' ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full">
+                              <Package size={11.5} className="text-amber-700 shrink-0" />
+                              <span>Take Away</span>
+                              {Number(o.parcelCharge || 0) > 0 && (
+                                <span className="text-[10px] font-black text-[#DC0914]">
+                                  +₹{formatShortAmount(Number(o.parcelCharge))}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full">
+                              <UtensilsCrossed size={11.5} className="text-emerald-700 shrink-0" />
+                              <span>{o.tableName ? `Dine In · ${o.tableName}` : 'Dine In'}</span>
+                              {o.tokenNo && (
+                                <span className="text-[10px] font-black text-[#DC0914]">
+                                  #{o.tokenNo}
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-4 py-3 whitespace-nowrap border-b border-gray-100">

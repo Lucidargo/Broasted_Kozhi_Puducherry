@@ -718,9 +718,10 @@ html[data-css-zoom="true"] .min-h-screen {
 
   #invoice-print-area .token-badge-print,
   #mini-bill-print-area .token-badge-print {
-    background: #000000 !important;
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    border: 2px solid #000000 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

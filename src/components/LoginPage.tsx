@@ -1035,7 +1035,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
           )}
           <div className="flex items-center justify-center lg:justify-start gap-4 mt-1 text-[11px] font-bold flex-wrap">
             {formattedPhone && <span className="text-bk-gold">{formattedPhone}</span>}
-            <span className="text-white/70">{displayStoreName} v1.0.5</span>
+            <span className="text-white/70">{displayStoreName} v1.0.7</span>
             <span className="text-white/60">&copy; {new Date().getFullYear()} Lucidargo</span>
           </div>
         </div>
