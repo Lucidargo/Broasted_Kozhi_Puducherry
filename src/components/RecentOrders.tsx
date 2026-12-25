@@ -101,7 +101,7 @@ interface RecentOrdersProps {
 }
 
 export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: RecentOrdersProps) {
-  const { orders, deleteOrder, clearAllOrders, storeSettings, startEditOrder, recentlyUpdatedInvoice } =
+  const { orders, deleteOrder, storeSettings, startEditOrder, recentlyUpdatedInvoice } =
     useBilling();
   const [query, setQuery] = useState('');
   const [payment, setPayment] = useState('All');
@@ -122,7 +122,6 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
   const [to, setTo] = useState('');
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [deleteTargetOrder, setDeleteTargetOrder] = useState<Order | null>(null);
-  const [showClearAllModal, setShowClearAllModal] = useState(false);
 
   const handleSetPeriod = (p: OrdersPeriod) => {
     setPeriod(p);
@@ -297,18 +296,6 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                 >
                   <RotateCcw size={13} />
                   <span>Reset</span>
-                </button>
-              )}
-
-              {orders.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowClearAllModal(true)}
-                  className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-extrabold text-bk-red bg-rose-50 hover:bg-bk-red hover:text-white border border-rose-200 hover:border-bk-red px-3.5 py-2.5 rounded-xl transition active:scale-95 shrink-0 cursor-pointer"
-                  title="Clear all saved invoices in Live Orders"
-                >
-                  <Trash2 size={15} />
-                  <span>Clear All</span>
                 </button>
               )}
 
@@ -536,18 +523,6 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
               className="text-xs font-bold border border-bk-gold/40 rounded-xl px-2.5 py-1.5 bg-[#fffaf2] outline-none focus:border-bk-red text-bk-charcoal"
             />
           </div>
-
-          {orders.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowClearAllModal(true)}
-              className="ml-auto flex items-center gap-1.5 text-xs font-extrabold text-bk-red bg-rose-50 hover:bg-bk-red hover:text-white border border-rose-200 hover:border-bk-red px-3 py-1.5 rounded-xl transition active:scale-95 shrink-0 cursor-pointer"
-              title="Clear all saved invoices in Live Orders"
-            >
-              <Trash2 size={13.5} />
-              <span>Clear All ({orders.length})</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -864,55 +839,6 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                   className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-bk-red hover:bg-bk-red-dark text-white shadow-md transition active:scale-95"
                 >
                   Yes, Delete
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {showClearAllModal &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
-            onClick={() => setShowClearAllModal(false)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl shadow-2xl border border-bk-gold/40 max-w-sm w-full p-6 text-center space-y-4 animate-fadeSlideUp"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-red-50 border border-red-100 text-bk-red flex items-center justify-center mx-auto">
-                <AlertTriangle size={28} />
-              </div>
-
-              <div>
-                <h3 className="text-base font-extrabold text-bk-charcoal">
-                  Clear All {orders.length} Invoices?
-                </h3>
-                <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                  This will remove every invoice from Live Orders and reset new invoice numbering to{' '}
-                  <span className="font-bold text-bk-charcoal">BK-1</span>. Open Dine-In tokens remain untouched.
-                </p>
-              </div>
-
-              <div className="flex items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowClearAllModal(false)}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearAllOrders();
-                    setShowClearAllModal(false);
-                  }}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-bk-red hover:bg-bk-red-dark text-white shadow-md transition active:scale-95 cursor-pointer"
-                >
-                  Yes, Clear All
                 </button>
               </div>
             </div>

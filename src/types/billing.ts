@@ -433,7 +433,6 @@ export interface BillingContextValue {
   orders: Order[];
   finalizeOrder: (meta: FinalizeOrderMeta) => Order;
   deleteOrder: (invoiceNo: string | number) => void;
-  clearAllOrders: () => void;
   storeSettings: StoreSettings;
   updateStoreSettings: (newSettings: Partial<StoreSettings>) => void;
   categories: MenuCategory[];

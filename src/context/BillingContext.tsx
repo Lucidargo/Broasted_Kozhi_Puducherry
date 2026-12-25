@@ -50,7 +50,6 @@ import type {
 } from '../types/billing';
 
 const ORDERS_KEY = 'bk_orders_v1';
-const ORDERS_RESET_MARKER_KEY = 'bk_orders_cleared_v1';
 const COUNTER_KEY = 'bk_invoice_counter_v1';
 const SETTINGS_KEY = 'bk_settings_v2';
 const MENU_KEY = 'bk_menu_categories_v2';
@@ -190,26 +189,23 @@ function loadPricingModes(): PricingMode[] {
   }
 }
 
+function normalizeLoadedOrders(parsed: unknown): Order[] {
+  if (!Array.isArray(parsed)) return [];
+  return (parsed as Order[]).map((o) => {
+    const inv = parseInvoiceNo(o?.invoiceNo);
+    const tok = Number(o?.tokenNo || 0);
+    if (inv && inv.isPrefixed && inv.seq < 1000 && tok >= 1000) {
+      return { ...o, tokenNo: inv.seq };
+    }
+    return o;
+  });
+}
+
 function loadOrders(): Order[] {
   try {
-    if (!localStorage.getItem(ORDERS_RESET_MARKER_KEY)) {
-      localStorage.setItem(ORDERS_KEY, JSON.stringify([]));
-      localStorage.setItem(COUNTER_KEY, 'BK-1');
-      localStorage.setItem(ORDERS_RESET_MARKER_KEY, '1');
-      return [];
-    }
     const raw = localStorage.getItem(ORDERS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return (parsed as Order[]).map((o) => {
-      const inv = parseInvoiceNo(o?.invoiceNo);
-      const tok = Number(o?.tokenNo || 0);
-      if (inv && inv.isPrefixed && inv.seq < 1000 && tok >= 1000) {
-        return { ...o, tokenNo: inv.seq };
-      }
-      return o;
-    });
+    return normalizeLoadedOrders(JSON.parse(raw));
   } catch {
     return [];
   }
@@ -283,6 +279,10 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [orders, setOrders] = useState<Order[]>(loadOrders);
+  const ordersHydratedRef = useRef<boolean>(
+    orders.length > 0 || typeof window === 'undefined' || !window.electronAPI?.readFileData
+  );
+  const ordersMutatedLocallyRef = useRef<boolean>(false);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(loadSettings);
   const [categories, setCategories] = useState<MenuCategory[]>(loadCategories);
   const [pricingModes, setPricingModes] = useState<PricingMode[]>(loadPricingModes);
@@ -821,6 +821,39 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   }, [resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]);
 
   useEffect(() => {
+    let cancelled = false;
+    if (ordersHydratedRef.current || !window.electronAPI?.readFileData) {
+      ordersHydratedRef.current = true;
+      return;
+    }
+    window.electronAPI
+      .readFileData('orders.json')
+      .then((diskOrders) => {
+        if (cancelled) return;
+        ordersHydratedRef.current = true;
+        if (!ordersMutatedLocallyRef.current && Array.isArray(diskOrders) && diskOrders.length > 0) {
+          const normalized = normalizeLoadedOrders(diskOrders);
+          if (normalized.length > 0) {
+            ordersRef.current = normalized;
+            setOrders(normalized);
+            localStorage.setItem(ORDERS_KEY, JSON.stringify(normalized));
+          }
+        }
+      })
+      .catch(() => {
+        ordersHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (orders.length > 0) {
+      ordersHydratedRef.current = true;
+      ordersMutatedLocallyRef.current = true;
+    }
+    if (!ordersHydratedRef.current) return;
     localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
     window.electronAPI?.writeFileData?.('orders.json', orders);
   }, [orders]);
@@ -1065,7 +1098,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.9',
+      version: '1.0.10',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -3220,6 +3253,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const deleteOrder = useCallback(
     (invoiceNo: string | number) => {
+      ordersHydratedRef.current = true;
+      ordersMutatedLocallyRef.current = true;
       setOrders((prev) => {
         const remaining = prev.filter((o) => String(o.invoiceNo) !== String(invoiceNo));
         localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo(remaining, new Date())));
@@ -3231,16 +3266,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     },
     [editingOrder, cancelEditOrder]
   );
-
-  const clearAllOrders = useCallback(() => {
-    ordersRef.current = [];
-    setOrders([]);
-    localStorage.setItem(ORDERS_KEY, JSON.stringify([]));
-    localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo([], new Date())));
-    if (editingOrder) {
-      cancelEditOrder();
-    }
-  }, [editingOrder, cancelEditOrder]);
 
   const value: BillingContextValue = {
     cart,
@@ -3316,7 +3341,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     orders,
     finalizeOrder,
     deleteOrder,
-    clearAllOrders,
     storeSettings,
     updateStoreSettings,
     categories,
