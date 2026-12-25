@@ -8,17 +8,17 @@ import {
   ConciergeBell,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
-import type { Order, TableOrderSection } from '../types/billing';
+import type { Order } from '../types/billing';
 
 interface QuickStatsCardProps {
   ordersProp?: Order[];
-  onNavigateTables?: (section?: TableOrderSection) => void;
+  onNavigateTokens?: () => void;
   onNavigateOrders?: () => void;
 }
 
 export default function QuickStatsCard({
   ordersProp,
-  onNavigateTables,
+  onNavigateTokens,
   onNavigateOrders,
 }: QuickStatsCardProps) {
   const { orders: allOrders, tables, heldBills } = useBilling();
@@ -57,28 +57,21 @@ export default function QuickStatsCard({
       value: `${stats.dineInCount} Orders`,
       icon: UtensilsCrossed,
       iconBg: 'bg-rose-50 text-[#DC0914] border-rose-200/70',
-      onClick: () => onNavigateTables?.('dine-in'),
+      onClick: onNavigateTokens,
     },
     {
       label: 'Takeaway Orders',
       value: `${stats.takeawayCount} Orders`,
       icon: ShoppingBag,
       iconBg: 'bg-amber-50 text-amber-600 border-amber-200/70',
-      onClick: () => onNavigateTables?.('takeaway-parcel'),
+      onClick: onNavigateOrders,
     },
     {
-      label: 'Occupied Tables',
-      value: `${stats.occupiedTables}/${stats.totalTables}`,
+      label: 'Open Tokens',
+      value: `${heldBills.length} Running`,
       icon: Armchair,
       iconBg: 'bg-red-50 text-[#DC0914] border-red-200/70',
-      onClick: () => onNavigateTables?.('active-orders'),
-    },
-    {
-      label: 'Available Tables',
-      value: `${stats.availableTables}/${stats.totalTables}`,
-      icon: Armchair,
-      iconBg: 'bg-emerald-50 text-emerald-700 border-emerald-200/70',
-      onClick: () => onNavigateTables?.('table-management'),
+      onClick: onNavigateTokens,
     },
   ];
 
@@ -134,7 +127,7 @@ export default function QuickStatsCard({
 
       <button
         type="button"
-        onClick={() => onNavigateTables?.('dine-in')}
+        onClick={onNavigateTokens || onNavigateOrders}
         className="w-full rounded-xl bg-gradient-to-r from-[#88040C] via-[#DC0914] to-[#B00610] text-white px-3.5 py-2.5 shadow-md hover:brightness-105 active:scale-[0.99] transition flex items-center justify-between gap-2.5 cursor-pointer text-left"
       >
         <div className="flex items-center gap-2.5 min-w-0">

@@ -5,7 +5,7 @@ import ItemsGrid from './components/ItemsGrid';
 import CartPanel from './components/CartPanel';
 import InvoiceModal from './components/InvoiceModal';
 import TableHoldModal from './components/TableHoldModal';
-import TableOrderManagementPage from './components/TableOrderManagement/TableOrderManagementPage';
+import TokenizationPage from './components/Tokenization/TokenizationPage';
 import LiveOrdersPage from './components/LiveOrders/LiveOrdersPage';
 import InsightsPage from './components/Insights/InsightsPage';
 import MenuInventoryPage from './components/MenuInventory/MenuInventoryPage';
@@ -24,7 +24,7 @@ import type {
   AppTab,
   FinalizeOrderMeta,
   Order,
-  TableOrderSection,
+  TokenFilterMode,
   ViewId,
 } from './types/billing';
 
@@ -38,7 +38,6 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
     {
       id: 'tab-initial',
       view: 'billing',
-      tableSection: 'dine-in',
       category: CATEGORIES[0].id,
     },
   ]);
@@ -65,9 +64,9 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
     [updateActiveTab]
   );
 
-  const setActiveTableSection = useCallback(
-    (tableSection: TableOrderSection) => {
-      updateActiveTab({ tableSection });
+  const setActiveTokenFilter = useCallback(
+    (tokenFilter: TokenFilterMode) => {
+      updateActiveTab({ tokenFilter });
     },
     [updateActiveTab]
   );
@@ -88,19 +87,18 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
   );
 
   const openNewTab = useCallback(
-    (view: ViewId = 'new-tab', tableSection?: TableOrderSection) => {
+    (view: ViewId = 'new-tab') => {
       const id = createTabId();
       const newTab: AppTab = {
         id,
         view,
-        tableSection: tableSection || activeTab.tableSection || 'dine-in',
         category: activeTab.category || CATEGORIES[0].id,
       };
       switchBillingTab(id);
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(id);
     },
-    [activeTab.category, activeTab.tableSection, switchBillingTab]
+    [activeTab.category, switchBillingTab]
   );
 
   const closeTab = useCallback(
@@ -183,7 +181,7 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-bk-cream relative print:h-auto print:w-auto print:overflow-visible print:bg-white">
+    <div className="flex h-screen w-screen overflow-hidden bg-gradient-to-br from-[#FFFDF8] via-[#FFF9E8] to-[#FFF4D6] relative print:h-auto print:w-auto print:overflow-visible print:bg-white">
       <div id="pos-main-screen" className="flex h-full w-full overflow-hidden print:hidden">
         <Sidebar
           collapsed={collapsed}
@@ -192,8 +190,8 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
           setActiveView={setActiveView}
           activeCategory={activeTab.category}
           setActiveCategory={setActiveCategory}
-          activeTableSection={activeTab.tableSection}
-          setActiveTableSection={setActiveTableSection}
+          activeTokenFilter={activeTab.tokenFilter || 'all'}
+          setActiveTokenFilter={setActiveTokenFilter}
           onOpenInNewTab={openNewTab}
           onLogout={onLogout}
         />
@@ -212,20 +210,17 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={`${activeTab.id}-${activeTab.view}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
+                initial={{ opacity: 0, x: 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -8 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 className="flex-1 min-w-0 h-full flex overflow-hidden"
               >
                 {activeTab.view === 'new-tab' && (
                   <NewTabLaunchpad
                     onToggleSidebar={handleToggleSidebar}
-                    onNavigate={(view, section) => {
-                      updateActiveTab({
-                        view,
-                        ...(section ? { tableSection: section } : {}),
-                      });
+                    onNavigate={(view) => {
+                      updateActiveTab({ view });
                     }}
                   />
                 )}
@@ -236,12 +231,7 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
                     onToggleSidebar={handleToggleSidebar}
                     onNavigateOrders={() => setActiveView('orders')}
                     onNavigateMenu={() => setActiveView('menu')}
-                    onNavigateTables={(section = 'dine-in') => {
-                      updateActiveTab({
-                        tableSection: section,
-                        view: 'table-orders',
-                      });
-                    }}
+                    onNavigateTokens={() => setActiveView('tokenization')}
                   />
                 )}
 
@@ -253,24 +243,26 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
                       onToggleSidebar={handleToggleSidebar}
                       collapsed={collapsed}
                       onViewOrder={setInvoiceOrder}
-                      onOpenTableManagement={(section = 'dine-in') => {
+                      onOpenParcelConfig={() =>
                         updateActiveTab({
-                          tableSection: section,
-                          view: 'table-orders',
-                        });
-                      }}
+                          view: 'tokenization',
+                          tokenFilter: 'parcel',
+                        })
+                      }
                     />
-                    <CartPanel onGenerateInvoice={handleGenerateInvoice} />
+                    <CartPanel
+                      onGenerateInvoice={handleGenerateInvoice}
+                      onPreviewOrder={setInvoiceOrder}
+                    />
                   </>
                 )}
 
-                {activeTab.view === 'table-orders' && (
-                  <TableOrderManagementPage
-                    activeSection={activeTab.tableSection}
-                    setActiveSection={setActiveTableSection}
-                    onNavigateToBilling={() => setActiveView('billing')}
+                {activeTab.view === 'tokenization' && (
+                  <TokenizationPage
+                    activeFilter={activeTab.tokenFilter || 'all'}
+                    setActiveFilter={setActiveTokenFilter}
+                    onNavigateToBilling={() => openNewTab('billing')}
                     onViewOrder={setInvoiceOrder}
-                    onEditOrder={() => setActiveView('billing')}
                     onToggleSidebar={handleToggleSidebar}
                     collapsed={collapsed}
                   />

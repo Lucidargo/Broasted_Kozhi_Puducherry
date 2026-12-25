@@ -1,10 +1,6 @@
 import { motion } from 'motion/react';
 import {
   Store,
-  Armchair,
-  Package,
-  LayoutGrid,
-  Clock,
   ShoppingBag,
   TrendingUp,
   Sparkles,
@@ -14,13 +10,14 @@ import {
   ArrowRight,
   Layers,
   Menu,
+  Ticket,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
-import type { TableOrderSection, ViewId } from '../../types/billing';
+import type { ViewId } from '../../types/billing';
 
 interface NewTabLaunchpadProps {
-  onNavigate: (view: ViewId, tableSection?: TableOrderSection) => void;
+  onNavigate: (view: ViewId) => void;
   onToggleSidebar?: () => void;
 }
 
@@ -29,7 +26,6 @@ interface LaunchCard {
   title: string;
   subtitle: string;
   view: ViewId;
-  tableSection?: TableOrderSection;
   icon: LucideIcon;
   badge?: string;
   accentBg: string;
@@ -40,7 +36,7 @@ export default function NewTabLaunchpad({
   onNavigate,
   onToggleSidebar,
 }: NewTabLaunchpadProps) {
-  const { cartCount, heldBills, tables } = useBilling();
+  const { cartCount, heldBills } = useBilling();
 
   const cards: LaunchCard[] = [
     {
@@ -54,46 +50,14 @@ export default function NewTabLaunchpad({
       accentText: 'text-[#DC0914]',
     },
     {
-      id: 'dine-in',
-      title: 'Dine-In Tables',
-      subtitle: 'Live customer seating, hold bills & table switching',
-      view: 'table-orders',
-      tableSection: 'dine-in',
-      icon: Armchair,
-      badge: heldBills.length > 0 ? `${heldBills.length} active` : `${tables.length} tables`,
-      accentBg: 'from-emerald-50 to-teal-50 border-emerald-200',
-      accentText: 'text-emerald-700',
-    },
-    {
-      id: 'takeaway-parcel',
-      title: 'Takeaway Parcel',
-      subtitle: 'Parcel orders, packaging fee rules & quick billing',
-      view: 'table-orders',
-      tableSection: 'takeaway-parcel',
-      icon: Package,
-      accentBg: 'from-amber-50 to-orange-50 border-amber-200',
-      accentText: 'text-amber-700',
-    },
-    {
-      id: 'active-orders',
-      title: 'Active Orders',
-      subtitle: 'Resume, finish, or transfer held Dine-In & Parcel bills',
-      view: 'table-orders',
-      tableSection: 'active-orders',
-      icon: Clock,
-      badge: heldBills.length > 0 ? `${heldBills.length} pending` : undefined,
-      accentBg: 'from-orange-50 to-rose-50 border-orange-200',
-      accentText: 'text-orange-700',
-    },
-    {
-      id: 'table-management',
-      title: 'Table Management',
-      subtitle: 'Configure restaurant tables & seating capacities',
-      view: 'table-orders',
-      tableSection: 'table-management',
-      icon: LayoutGrid,
-      accentBg: 'from-teal-50 to-cyan-50 border-teal-200',
-      accentText: 'text-teal-700',
+      id: 'tokenization',
+      title: 'Tokenization (Dine-In)',
+      subtitle: 'Running tokens · Pay first, pay later & extra mini bills',
+      view: 'tokenization',
+      icon: Ticket,
+      badge: heldBills.length > 0 ? `${heldBills.length} open` : undefined,
+      accentBg: 'from-rose-50 to-orange-50 border-rose-200',
+      accentText: 'text-[#DC0914]',
     },
     {
       id: 'orders',
@@ -201,7 +165,7 @@ export default function NewTabLaunchpad({
                 transition={{ delay: Math.min(idx * 0.02, 0.2), duration: 0.22 }}
                 whileHover={{ y: -3 }}
                 whileTap={{ scale: 0.985 }}
-                onClick={() => onNavigate(card.view, card.tableSection)}
+                onClick={() => onNavigate(card.view)}
                 className="group text-left bg-white rounded-2xl border border-bk-gold/25 hover:border-[#DC0914]/50 p-4 shadow-xs hover:shadow-[0_10px_26px_rgba(220,9,20,0.1)] transition-colors duration-200 flex flex-col justify-between gap-3 cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">

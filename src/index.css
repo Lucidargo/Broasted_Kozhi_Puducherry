@@ -84,6 +84,26 @@
     border-radius: 6px;
   }
 
+  /* Tokenization slim inset scrollbar with rounded pill geometry */
+  .token-scroll::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .token-scroll::-webkit-scrollbar-thumb {
+    background: rgba(228, 33, 43, 0.72);
+    border-radius: 9999px;
+  }
+
+  .token-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--color-bk-red);
+  }
+
+  .token-scroll::-webkit-scrollbar-track {
+    background: #f6ecde;
+    border-radius: 9999px;
+  }
+
   /* Inventory table body — thin scrollbar, visible only on hover */
   .inventory-scroll {
     scrollbar-width: thin;
@@ -749,6 +769,11 @@ html[data-css-zoom="true"] .min-h-screen {
     opacity: 1 !important;
   }
 
+  #invoice-print-area.print\:hidden,
+  #mini-bill-print-area.print\:hidden {
+    display: none !important;
+  }
+
   #invoice-print-area>div:first-child,
   #invoice-print-area .flex.flex-col:first-child,
   #invoice-print-area .flex.justify-center:first-child {
@@ -868,5 +893,56 @@ html[data-css-zoom="true"] .min-h-screen {
   tr {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+}
+
+/* ---------- Hover-only Smooth Auto-Hide Soft Scrollbars for Sidebar ---------- */
+@property --sb-alpha {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.sidebar-shell {
+  --sb-alpha: 0;
+  transition: --sb-alpha 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-shell:hover {
+  --sb-alpha: 1;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-track {
+  background: rgb(252 236 239 / calc(0.45 * var(--sb-alpha)));
+  border-radius: 9999px;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-thumb {
+  background: rgb(225 9 20 / calc(0.36 * var(--sb-alpha)));
+  border-radius: 9999px;
+}
+
+.sidebar-shell:hover .sidebar-scroll-area::-webkit-scrollbar-thumb:hover {
+  background: rgb(200 8 21 / calc(0.62 * var(--sb-alpha)));
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .sidebar-scroll-area {
+    scrollbar-width: none;
+  }
+  .sidebar-shell:hover .sidebar-scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(225, 9, 20, 0.42) rgba(252, 236, 239, 0.5);
   }
 }

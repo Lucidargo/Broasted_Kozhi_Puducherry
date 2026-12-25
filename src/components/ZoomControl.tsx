@@ -35,10 +35,10 @@ export default function ZoomControl() {
         type="button"
         onClick={() => setIsOpen((v) => !v)}
         title={`Display Zoom (${zoomLevel}%) · Ctrl + / Ctrl - / Ctrl 0`}
-        className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+        className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
           isCustomZoom || isOpen
-            ? 'bg-red-50 text-bk-red border-bk-red/50 shadow-sm'
-            : 'bg-[#fffaf2] hover:bg-white text-bk-charcoal border-bk-gold/45 hover:border-bk-gold shadow-2xs'
+            ? 'bg-rose-50 text-[#DC0914] border-rose-300 shadow-sm'
+            : 'bg-white hover:bg-rose-50 text-[#2A1B1B] border-rose-200/80 hover:border-rose-300 shadow-2xs'
         }`}
       >
         <ZoomIn size={16} strokeWidth={2.2} />

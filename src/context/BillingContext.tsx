@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { CATEGORIES as INITIAL_CATEGORIES } from '../data/menuData';
-import { INITIAL_STAFF, DEFAULT_SETTINGS, INITIAL_ORDERS } from '../data/defaultSeedData';
+import { INITIAL_STAFF, DEFAULT_SETTINGS } from '../data/defaultSeedData';
 import { BillingContext, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from './useBilling';
 import {
   SPLIT_PAYMENT_MODE,
@@ -10,6 +10,11 @@ import {
 } from '../utils/paymentUtils';
 import { DEFAULT_PRICING_MODES } from '../utils/variantConfig';
 import { getNextInvoiceNo, getNextTokenNo, parseInvoiceNo } from '../utils/invoiceUtils';
+import {
+  getHeldBillPaidAmount,
+  getHeldBillRounds,
+  mergeCartItems,
+} from '../utils/tokenOrderUtils';
 import {
   DEFAULT_STAFF_ROLES,
   DEFAULT_STAFF_SHIFTS,
@@ -28,8 +33,10 @@ import type {
   MenuCategory,
   MenuItem,
   Order,
+  OrderRound,
   OrderType,
   ParcelConfig,
+  PaymentSplit,
   PricingMode,
   SplitDraft,
   StaffMember,
@@ -37,9 +44,13 @@ import type {
   StaffShiftOption,
   StoreSettings,
   TabBillDraft,
+  TokenClosePaymentInput,
+  TokenPaymentRecord,
+  TokenRoundOrderInput,
 } from '../types/billing';
 
 const ORDERS_KEY = 'bk_orders_v1';
+const ORDERS_RESET_MARKER_KEY = 'bk_orders_cleared_v1';
 const COUNTER_KEY = 'bk_invoice_counter_v1';
 const SETTINGS_KEY = 'bk_settings_v2';
 const MENU_KEY = 'bk_menu_categories_v2';
@@ -66,6 +77,49 @@ const DEFAULT_PARCEL_CONFIG: ParcelConfig = {
   singleItemCharge: 10,
   multiItemCharge: 20,
 };
+
+function buildTokenPaymentSummary(
+  payments: TokenPaymentRecord[],
+  fallbackMode = 'Cash'
+): { paymentMode: string; paymentSplit: PaymentSplit | null } {
+  if (!payments || payments.length === 0) {
+    return { paymentMode: fallbackMode, paymentSplit: null };
+  }
+  let cashSum = 0;
+  let upiSum = 0;
+  let hasCard = false;
+  let lastMode = fallbackMode;
+
+  for (const p of payments) {
+    const amt = Number(p.amount) || 0;
+    if (amt <= 0) continue;
+    lastMode = p.mode || lastMode;
+    if (p.mode === SPLIT_PAYMENT_MODE && p.split) {
+      cashSum = roundCurrency(cashSum + (Number(p.split.cash) || 0));
+      upiSum = roundCurrency(upiSum + (Number(p.split.upi) || 0));
+    } else if (p.mode === 'Cash') {
+      cashSum = roundCurrency(cashSum + amt);
+    } else if (p.mode === 'UPI') {
+      upiSum = roundCurrency(upiSum + amt);
+    } else if (p.mode === 'Card') {
+      hasCard = true;
+    }
+  }
+
+  if (cashSum > 0 && upiSum > 0) {
+    return {
+      paymentMode: SPLIT_PAYMENT_MODE,
+      paymentSplit: { cash: cashSum, upi: upiSum },
+    };
+  }
+  if (cashSum > 0 && !hasCard) {
+    return { paymentMode: 'Cash', paymentSplit: null };
+  }
+  if (upiSum > 0 && !hasCard) {
+    return { paymentMode: 'UPI', paymentSplit: null };
+  }
+  return { paymentMode: hasCard ? 'Card' : lastMode, paymentSplit: null };
+}
 
 function clampZoom(val: unknown): number {
   const num = Number(val);
@@ -138,10 +192,16 @@ function loadPricingModes(): PricingMode[] {
 
 function loadOrders(): Order[] {
   try {
+    if (!localStorage.getItem(ORDERS_RESET_MARKER_KEY)) {
+      localStorage.setItem(ORDERS_KEY, JSON.stringify([]));
+      localStorage.setItem(COUNTER_KEY, 'BK-1');
+      localStorage.setItem(ORDERS_RESET_MARKER_KEY, '1');
+      return [];
+    }
     const raw = localStorage.getItem(ORDERS_KEY);
-    if (!raw) return INITIAL_ORDERS;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_ORDERS;
+    if (!Array.isArray(parsed)) return [];
     return (parsed as Order[]).map((o) => {
       const inv = parseInvoiceNo(o?.invoiceNo);
       const tok = Number(o?.tokenNo || 0);
@@ -151,7 +211,7 @@ function loadOrders(): Order[] {
       return o;
     });
   } catch {
-    return INITIAL_ORDERS;
+    return [];
   }
 }
 
@@ -391,7 +451,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const [selectedTableId, setSelectedTableIdState] = useState<string | null>(null);
   const [activeTokenNo, setActiveTokenNo] = useState<number | null>(null);
-  const [dineInGateTrigger, setDineInGateTrigger] = useState<number>(0);
+  const [addingExtraTokenId, setAddingExtraTokenIdState] = useState<string | null>(null);
+  const [dineInGateTrigger] = useState<number>(0);
   const [pendingModeSwitch, setPendingModeSwitch] = useState<OrderType | null>(null);
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
   const [tableModalTab, setTableModalTab] = useState<'tables' | 'held' | 'manage'>('tables');
@@ -412,6 +473,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     customerPhone,
     selectedTableId,
     activeTokenNo,
+    addingExtraTokenId,
     editingOrder,
     discountDraft,
     paymentMode,
@@ -430,6 +492,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       customerPhone,
       selectedTableId,
       activeTokenNo,
+      addingExtraTokenId,
       editingOrder,
       discountDraft,
       paymentMode,
@@ -446,6 +509,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     customerPhone,
     selectedTableId,
     activeTokenNo,
+    addingExtraTokenId,
     editingOrder,
     discountDraft,
     paymentMode,
@@ -468,6 +532,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       orderType: prevMeta.orderType,
       selectedTableId: prevMeta.selectedTableId,
       activeTokenNo: prevMeta.activeTokenNo,
+      addingExtraTokenId: prevMeta.addingExtraTokenId,
       isCartOpen: isCartOpenRef.current,
     };
 
@@ -479,7 +544,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       }
     })();
 
-    const nextDraft: TabBillDraft = tabDraftsRef.current[nextTabId] || {
+    const rawNextDraft: TabBillDraft = tabDraftsRef.current[nextTabId] || {
       cart: [],
       customerName: '',
       customerPhone: '',
@@ -490,8 +555,37 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       orderType: defaultOrderType,
       selectedTableId: null,
       activeTokenNo: null,
+      addingExtraTokenId: null,
       isCartOpen: false,
     };
+
+    const isStaleDeletedToken =
+      rawNextDraft.orderType === 'dine-in' &&
+      !rawNextDraft.editingOrder &&
+      ((rawNextDraft.activeTokenNo !== null &&
+        !heldBillsRef.current.some((h) => h.tokenNo === rawNextDraft.activeTokenNo)) ||
+        (rawNextDraft.addingExtraTokenId &&
+          !heldBillsRef.current.some((h) => h.id === rawNextDraft.addingExtraTokenId)));
+
+    const nextDraft: TabBillDraft = isStaleDeletedToken
+      ? {
+          ...rawNextDraft,
+          cart: [],
+          customerName: '',
+          customerPhone: '',
+          paymentMode: 'Cash',
+          splitDraft: { source: null, value: '' },
+          discountDraft: { type: 'amount', value: '' },
+          selectedTableId: null,
+          activeTokenNo: null,
+          addingExtraTokenId: null,
+          isCartOpen: false,
+        }
+      : rawNextDraft;
+
+    if (isStaleDeletedToken) {
+      tabDraftsRef.current[nextTabId] = nextDraft;
+    }
 
     const nextCart = nextDraft.cart.map((c) => ({ ...c }));
     activeBillingTabIdRef.current = nextTabId;
@@ -504,6 +598,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       customerPhone: nextDraft.customerPhone,
       selectedTableId: nextDraft.selectedTableId,
       activeTokenNo: nextDraft.activeTokenNo,
+      addingExtraTokenId: nextDraft.addingExtraTokenId ?? null,
       editingOrder: nextDraft.editingOrder,
       discountDraft: { ...nextDraft.discountDraft },
       paymentMode: nextDraft.paymentMode,
@@ -520,6 +615,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setOrderTypeState(nextDraft.orderType);
     setSelectedTableIdState(nextDraft.selectedTableId);
     setActiveTokenNo(nextDraft.activeTokenNo);
+    setAddingExtraTokenIdState(nextDraft.addingExtraTokenId ?? null);
     setIsCartOpen(nextDraft.isCartOpen);
     setPendingModeSwitch(null);
 
@@ -969,7 +1065,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.8',
+      version: '1.0.9',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -1184,74 +1280,88 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const syncDineInHoldFromCart = useCallback((nextCart: CartItem[]) => {
     const meta = dineInMetaRef.current;
-    if (
-      meta.orderType !== 'dine-in' ||
-      meta.editingOrder ||
-      !meta.customerPhone.trim() ||
-      !meta.customerName.trim()
-    ) {
+    if (meta.orderType !== 'dine-in' || meta.editingOrder || meta.addingExtraTokenId) {
       return;
     }
 
+    const currentHeld = heldBillsRef.current;
+    const matchedHeld =
+      meta.activeTokenNo !== null
+        ? currentHeld.find((h) => h.tokenNo === meta.activeTokenNo) || null
+        : null;
+
     if (nextCart.length === 0) {
-      const currentHeld = heldBillsRef.current;
-      const cleanPhone = meta.customerPhone.trim();
-      const matchedHeld =
-        (meta.activeTokenNo !== null && currentHeld.find((h) => h.tokenNo === meta.activeTokenNo)) ||
-        currentHeld.find((h) => (h.customerPhone || '').trim() === cleanPhone) ||
-        null;
       if (matchedHeld) {
         const nextHeldList = currentHeld.filter((h) => h.id !== matchedHeld.id);
         heldBillsRef.current = nextHeldList;
         setHeldBills(nextHeldList);
       }
+      if (meta.activeTokenNo !== null) {
+        dineInMetaRef.current.activeTokenNo = null;
+        setActiveTokenNo(null);
+      }
       return;
     }
 
     const currentTables = tablesRef.current;
-    const currentHeld = heldBillsRef.current;
     const currentOrders = ordersRef.current;
-    const firstFreeTable = currentTables.find(
-      (t) => !currentHeld.some((h) => h.tableId === t.id)
-    );
-    const targetTable =
-      currentTables.find((t) => t.id === meta.selectedTableId) || firstFreeTable || currentTables[0];
-    if (!targetTable) return;
-
-    const cleanPhone = meta.customerPhone.trim();
-    const cleanName = meta.customerName.trim();
-    const matchedHeld =
-      (meta.activeTokenNo !== null && currentHeld.find((h) => h.tokenNo === meta.activeTokenNo)) ||
-      currentHeld.find((h) => (h.customerPhone || '').trim() === cleanPhone) ||
-      null;
+    const selectedTable = meta.selectedTableId
+      ? currentTables.find((t) => t.id === meta.selectedTableId) || null
+      : null;
 
     const resolvedToken =
-      meta.activeTokenNo ??
-      matchedHeld?.tokenNo ??
-      getNextTokenNo(currentOrders, currentHeld);
+      meta.activeTokenNo ?? matchedHeld?.tokenNo ?? getNextTokenNo(currentOrders, currentHeld);
 
-    if (meta.selectedTableId !== targetTable.id) {
-      dineInMetaRef.current.selectedTableId = targetTable.id;
-      setSelectedTableIdState(targetTable.id);
-    }
     if (meta.activeTokenNo !== resolvedToken) {
       dineInMetaRef.current.activeTokenNo = resolvedToken;
       setActiveTokenNo(resolvedToken);
     }
 
     const nowIso = new Date().toISOString();
+    const cleanPhone = meta.customerPhone.trim();
+    const cleanName = meta.customerName.trim() || matchedHeld?.customerName || `Token ${resolvedToken} Guest`;
     const discVal = meta.discountDraft.value !== '' ? meta.discountDraft : undefined;
+    const clonedItems = nextCart.map((c) => ({ ...c }));
+    const resolvedTableId = selectedTable?.id || matchedHeld?.tableId || 'token-only';
+    const resolvedTableName = selectedTable?.name || matchedHeld?.tableName || 'Dine In';
+
+    const existingRounds = matchedHeld?.rounds;
+    const updatedRounds: OrderRound[] =
+      existingRounds && existingRounds.length > 1
+        ? [
+            ...existingRounds.slice(0, -1),
+            {
+              ...existingRounds[existingRounds.length - 1],
+              items: clonedItems,
+            },
+          ]
+        : [
+            {
+              roundNo: 1,
+              items: clonedItems,
+              createdAt: matchedHeld?.heldAt || nowIso,
+              paidImmediately: existingRounds?.[0]?.paidImmediately ?? false,
+              miniPrinted: existingRounds?.[0]?.miniPrinted ?? false,
+            },
+          ];
+
+    const mergedAllItems = mergeCartItems(updatedRounds.map((r) => r.items));
     const syncedHeld: HeldTableBill = {
-      id: matchedHeld?.id || `held-${Date.now()}`,
-      tableId: targetTable.id,
-      tableName: targetTable.name,
+      id: matchedHeld?.id || `token-${Date.now()}`,
+      tableId: resolvedTableId,
+      tableName: resolvedTableName,
       tokenNo: resolvedToken,
-      items: nextCart.map((c) => ({ ...c })),
+      guestType: matchedHeld?.guestType || 'walk-in',
+      status: 'OPEN',
+      items: mergedAllItems,
+      rounds: updatedRounds,
+      payments: matchedHeld?.payments || [],
+      invoiceNo: matchedHeld?.invoiceNo,
       customerName: cleanName,
       customerPhone: cleanPhone,
       discount: discVal,
       paymentMode: meta.paymentMode || 'Cash',
-      tableStatus: matchedHeld?.tableStatus,
+      tableStatus: matchedHeld?.tableStatus || 'eating',
       heldAt: matchedHeld?.heldAt || nowIso,
       updatedAt: nowIso,
     };
@@ -1430,7 +1540,50 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setDiscountDraft({ type: 'amount', value: '' });
     setSelectedTableId(null);
     setActiveTokenNo(null);
+    setAddingExtraTokenIdState(null);
     dineInMetaRef.current.activeTokenNo = null;
+    dineInMetaRef.current.addingExtraTokenId = null;
+  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
+
+  const discardPosDraft = useCallback(() => {
+    const meta = dineInMetaRef.current;
+    if (meta.addingExtraTokenId) {
+      cartRef.current = [];
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setSplitDraft({ source: null, value: '' });
+      setDiscountDraft({ type: 'amount', value: '' });
+      setSelectedTableId(null);
+      setActiveTokenNo(null);
+      setAddingExtraTokenIdState(null);
+      dineInMetaRef.current.activeTokenNo = null;
+      dineInMetaRef.current.addingExtraTokenId = null;
+      return;
+    }
+    if (meta.orderType === 'dine-in' && meta.activeTokenNo !== null) {
+      const target = heldBillsRef.current.find((h) => h.tokenNo === meta.activeTokenNo);
+      const isPaidOrPrinted =
+        target &&
+        ((target.payments && target.payments.length > 0) ||
+          (target.rounds && target.rounds.some((r) => r.miniPrinted || r.paidImmediately)));
+      if (target && !isPaidOrPrinted) {
+        const remaining = heldBillsRef.current.filter((h) => h.id !== target.id);
+        heldBillsRef.current = remaining;
+        setHeldBills(remaining);
+      }
+    }
+    cartRef.current = [];
+    setCart([]);
+    setCustomerName('');
+    setCustomerPhone('');
+    setSplitDraft({ source: null, value: '' });
+    setDiscountDraft({ type: 'amount', value: '' });
+    setSelectedTableId(null);
+    setActiveTokenNo(null);
+    setAddingExtraTokenIdState(null);
+    dineInMetaRef.current.activeTokenNo = null;
+    dineInMetaRef.current.addingExtraTokenId = null;
   }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
 
   const allocateNextTokenNo = useCallback(() => {
@@ -1527,11 +1680,49 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         setOrderType(nextMode);
         return;
       }
-      // Dine-In items with a checked-in customer are already auto-held safely in heldBills:
-      // switching to Take Away opens a fresh 0-item Take-Away bill immediately without asking.
       if (orderType === 'dine-in' && nextMode === 'take-away') {
+        const meta = dineInMetaRef.current;
+        const currentHeld = heldBillsRef.current;
+        const matchedHeld =
+          meta.activeTokenNo !== null
+            ? currentHeld.find((h) => h.tokenNo === meta.activeTokenNo) || null
+            : null;
+        const isCommittedToken = Boolean(
+          meta.addingExtraTokenId ||
+            (matchedHeld &&
+              ((matchedHeld.payments && matchedHeld.payments.length > 0) ||
+                (matchedHeld.rounds &&
+                  (matchedHeld.rounds.length > 1 ||
+                    matchedHeld.rounds.some((r) => r.miniPrinted || r.paidImmediately))) ||
+                matchedHeld.tableStatus === 'waiting'))
+        );
+
+        if (!isCommittedToken) {
+          // Draft items picked on Dine-In before Hold/Pay move directly to Take Away
+          // and must not leave an orphan token inside Tokenization.
+          if (matchedHeld) {
+            const nextHeldList = currentHeld.filter((h) => h.id !== matchedHeld.id);
+            heldBillsRef.current = nextHeldList;
+            setHeldBills(nextHeldList);
+          }
+          dineInMetaRef.current = {
+            ...dineInMetaRef.current,
+            orderType: 'take-away',
+            selectedTableId: null,
+            activeTokenNo: null,
+            addingExtraTokenId: null,
+          };
+          setSelectedTableIdState(null);
+          setActiveTokenNo(null);
+          setAddingExtraTokenIdState(null);
+          setOrderType('take-away');
+          return;
+        }
+
+        // Committed Dine-In token stays safely in Tokenization; start a fresh 0-item Take-Away bill.
         cartRef.current = [];
         dineInMetaRef.current.activeTokenNo = null;
+        dineInMetaRef.current.addingExtraTokenId = null;
         dineInMetaRef.current.selectedTableId = null;
         dineInMetaRef.current.customerName = '';
         dineInMetaRef.current.customerPhone = '';
@@ -1541,6 +1732,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         resetPaymentDraft();
         setSelectedTableId(null);
         setActiveTokenNo(null);
+        setAddingExtraTokenIdState(null);
         setOrderType('take-away');
         setIsCartOpen(false);
         return;
@@ -1571,7 +1763,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         cartRef.current = movedItems;
         setCart(movedItems);
 
-        const movedName = target.customerName || '';
+        const rawName = (target.customerName || '').trim();
+        const movedName = /^Token \d+ Guest$/i.test(rawName) ? '' : target.customerName || '';
         const movedPhone = target.customerPhone || '';
         const movedDiscount = target.discount || { type: 'amount' as const, value: '' };
         const movedPayment = target.paymentMode || 'Cash';
@@ -1581,6 +1774,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           orderType: 'take-away',
           selectedTableId: null,
           activeTokenNo: null,
+          addingExtraTokenId: null,
           customerName: movedName,
           customerPhone: movedPhone,
           paymentMode: movedPayment,
@@ -1597,11 +1791,13 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           orderType: 'take-away',
           selectedTableId: null,
           activeTokenNo: null,
+          addingExtraTokenId: null,
         };
       }
 
       setSelectedTableIdState(null);
       setActiveTokenNo(null);
+      setAddingExtraTokenIdState(null);
       setOrderType('take-away');
     },
     [setOrderType]
@@ -1625,7 +1821,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setCustomerNameState(cleanName);
       setSelectedTableIdState(resolvedTableId);
 
-      if (cartRef.current.length > 0 && cleanPhone && cleanName) {
+      if (cartRef.current.length > 0) {
         syncDineInHoldFromCart(cartRef.current);
       }
     },
@@ -1633,7 +1829,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   );
 
   const moveTakeAwayToDineIn = useCallback(() => {
-    const meta = dineInMetaRef.current;
     dineInMetaRef.current = {
       ...dineInMetaRef.current,
       orderType: 'dine-in',
@@ -1641,15 +1836,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setOrderType('dine-in');
     setPendingModeSwitch(null);
 
-    const hasDetails = Boolean(
-      meta.customerPhone.trim() && meta.customerName.trim() && meta.selectedTableId
-    );
-    if (hasDetails && cartRef.current.length > 0) {
+    if (cartRef.current.length > 0) {
       syncDineInHoldFromCart(cartRef.current);
-      return;
     }
-    setIsCartOpen(false);
-    setDineInGateTrigger((n) => n + 1);
   }, [setOrderType, syncDineInHoldFromCart]);
 
   const resolveModeSwitch = useCallback(
@@ -1730,24 +1919,103 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setIsCartOpen(openCart);
   }, [heldBills, setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]);
 
-  const deleteHeldBill = useCallback((heldId: string) => {
-    const target = heldBills.find((h) => h.id === heldId);
-    setHeldBills((prev) => prev.filter((h) => h.id !== heldId));
-    if (
-      target &&
-      ((selectedTableId === target.tableId && activeTokenNo === target.tokenNo) ||
-        (customerPhone.trim() && customerPhone.trim() === (target.customerPhone || '').trim()))
-    ) {
-      cartRef.current = [];
-      setCart([]);
-      setCustomerName('');
-      setCustomerPhone('');
-      resetPaymentDraft();
-      setSelectedTableId(null);
-      setActiveTokenNo(null);
-      dineInMetaRef.current.activeTokenNo = null;
-    }
-  }, [heldBills, selectedTableId, activeTokenNo, customerPhone, resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]);
+  const clearRemovedHeldTokenAcrossTabs = useCallback(
+    (target: HeldTableBill | null | undefined) => {
+      if (!target) return;
+
+      const matchesMeta = (m: {
+        activeTokenNo: number | null;
+        addingExtraTokenId?: string | null;
+        selectedTableId: string | null;
+        customerPhone: string;
+      }) => {
+        if (m.activeTokenNo !== null && m.activeTokenNo === target.tokenNo) return true;
+        if (m.addingExtraTokenId && m.addingExtraTokenId === target.id) return true;
+        if (
+          m.selectedTableId &&
+          m.selectedTableId !== 'token-only' &&
+          m.selectedTableId === target.tableId
+        ) {
+          return true;
+        }
+        const targetPhone = (target.customerPhone || '').trim();
+        if (targetPhone && m.customerPhone.trim() === targetPhone) return true;
+        return false;
+      };
+
+      const clearedTabIds: string[] = [];
+
+      if (matchesMeta(dineInMetaRef.current)) {
+        cartRef.current = [];
+        splitDraftRef.current = { source: null, value: '' };
+        isCartOpenRef.current = false;
+        dineInMetaRef.current = {
+          ...dineInMetaRef.current,
+          selectedTableId: null,
+          activeTokenNo: null,
+          addingExtraTokenId: null,
+          customerName: '',
+          customerPhone: '',
+          paymentMode: 'Cash',
+          discountDraft: { type: 'amount', value: '' },
+        };
+        setCart([]);
+        setCustomerName('');
+        setCustomerPhone('');
+        resetPaymentDraft();
+        setSelectedTableId(null);
+        setActiveTokenNo(null);
+        setAddingExtraTokenIdState(null);
+        setIsCartOpen(false);
+        clearedTabIds.push(activeBillingTabIdRef.current);
+      }
+
+      Object.entries(tabDraftsRef.current).forEach(([tabId, draft]) => {
+        if (matchesMeta(draft)) {
+          tabDraftsRef.current[tabId] = {
+            ...draft,
+            cart: [],
+            customerName: '',
+            customerPhone: '',
+            paymentMode: 'Cash',
+            splitDraft: { source: null, value: '' },
+            discountDraft: { type: 'amount', value: '' },
+            selectedTableId: null,
+            activeTokenNo: null,
+            addingExtraTokenId: null,
+            isCartOpen: false,
+          };
+          clearedTabIds.push(tabId);
+        }
+      });
+
+      if (clearedTabIds.length > 0) {
+        setTabCartCounts((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          clearedTabIds.forEach((id) => {
+            if (next[id] !== 0) {
+              next[id] = 0;
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
+      }
+    },
+    [resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]
+  );
+
+  const deleteHeldBill = useCallback(
+    (heldId: string) => {
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      const nextHeldList = heldBillsRef.current.filter((h) => h.id !== heldId);
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+      clearRemovedHeldTokenAcrossTabs(target);
+    },
+    [clearRemovedHeldTokenAcrossTabs]
+  );
 
   const updateHeldBill = useCallback(
     (heldId: string, patch: Partial<HeldTableBill>) => {
@@ -1897,16 +2165,114 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       }
 
       const invoiceNo = getNextInvoiceNo(orders, now);
+      const nowIso = now.toISOString();
       const resolvedToken =
-        metaTokenNo ?? activeTokenNo ?? parseInvoiceNo(invoiceNo)?.seq ?? undefined;
+        metaTokenNo ??
+        activeTokenNo ??
+        (resolvedOrderType === 'take-away'
+          ? getNextTokenNo(orders, heldBillsRef.current)
+          : parseInvoiceNo(invoiceNo)?.seq ?? getNextTokenNo(orders, heldBillsRef.current));
+      const clonedItems = cart.map((c) => ({ ...c }));
+      const resolvedGuestName =
+        cName?.trim() || (resolvedOrderType === 'dine-in' ? `Token ${resolvedToken} Guest` : 'Walk-in Customer');
+      const resolvedGuestPhone = cPhone?.trim() || '';
+
+      if (resolvedOrderType === 'dine-in') {
+        const existingHeld = heldBillsRef.current.find((h) => h.tokenNo === resolvedToken);
+        const paidRound: OrderRound = {
+          roundNo: 1,
+          items: clonedItems,
+          createdAt: existingHeld?.heldAt || nowIso,
+          paidImmediately: true,
+          miniPrinted: true,
+        };
+        const paymentRecord: TokenPaymentRecord = {
+          id: `pay-${Date.now()}`,
+          amount: finalTotal,
+          mode: resolvedMode,
+          split: normalizedSplit,
+          time: nowIso,
+          roundNo: 1,
+        };
+        const nextPayments = [...(existingHeld?.payments || []), paymentRecord];
+        const discToStore = discount || discountDraft;
+
+        const openDineInToken: HeldTableBill = {
+          id: existingHeld?.id || `token-${Date.now()}`,
+          tableId: resolvedTableId || existingHeld?.tableId || 'token-only',
+          tableName: resolvedTableName || existingHeld?.tableName || 'Dine In',
+          tokenNo: resolvedToken,
+          guestType: existingHeld?.guestType || 'walk-in',
+          status: 'OPEN',
+          items: clonedItems,
+          rounds: [paidRound],
+          payments: nextPayments,
+          invoiceNo,
+          customerName: resolvedGuestName,
+          customerPhone: resolvedGuestPhone,
+          discount: discToStore.value !== '' ? discToStore : undefined,
+          paymentMode: resolvedMode,
+          tableStatus: 'eating',
+          heldAt: existingHeld?.heldAt || nowIso,
+          updatedAt: nowIso,
+        };
+
+        const openOrder: Order = {
+          invoiceNo,
+          date: nowIso,
+          paymentMode: resolvedMode,
+          paymentSplit: normalizedSplit,
+          customerName: resolvedGuestName,
+          customerPhone: resolvedGuestPhone,
+          items: clonedItems,
+          subtotal: cartSubtotal,
+          discountAmount: resolvedDiscount.amount,
+          discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
+          discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
+          parcelCharge: 0,
+          orderType: 'dine-in',
+          guestType: openDineInToken.guestType,
+          tableId: openDineInToken.tableId,
+          tableName: openDineInToken.tableName,
+          tokenNo: resolvedToken,
+          status: 'OPEN',
+          rounds: [paidRound],
+          payments: nextPayments,
+          paidBefore: 0,
+          payNow: finalTotal,
+          balanceDue: 0,
+          isPaid: true,
+          printMode: 'both',
+          miniBillItems: clonedItems,
+          miniBillHeaderTag: 'PAID',
+          total: finalTotal,
+        };
+
+        const nextOrders = [openOrder, ...ordersRef.current];
+        ordersRef.current = nextOrders;
+        setOrders(nextOrders);
+        localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+
+        const existsHeld = heldBillsRef.current.some((h) => h.id === openDineInToken.id);
+        const nextHeldList = existsHeld
+          ? heldBillsRef.current.map((h) => (h.id === openDineInToken.id ? openDineInToken : h))
+          : [openDineInToken, ...heldBillsRef.current];
+        heldBillsRef.current = nextHeldList;
+        setHeldBills(nextHeldList);
+
+        setSelectedTableId(null);
+        setActiveTokenNo(null);
+        return openOrder;
+      }
+
       const order: Order = {
         invoiceNo,
-        date: now.toISOString(),
+        date: nowIso,
         paymentMode: resolvedMode,
         paymentSplit: normalizedSplit,
-        customerName: cName?.trim() || 'Walk-in Customer',
-        customerPhone: cPhone?.trim() || '',
-        items: cart.map((c) => ({ ...c })),
+        customerName: resolvedGuestName,
+        customerPhone: resolvedGuestPhone,
+        items: clonedItems,
         subtotal: cartSubtotal,
         discountAmount: resolvedDiscount.amount,
         discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
@@ -1916,12 +2282,15 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         tableId: resolvedTableId,
         tableName: resolvedTableName,
         tokenNo: resolvedToken,
+        status: 'CLOSED',
         total: finalTotal,
       };
       setOrders((prev) => [order, ...prev]);
       localStorage.setItem(COUNTER_KEY, String(invoiceNo));
-      if (resolvedTableId) {
-        setHeldBills((prev) => prev.filter((h) => h.tableId !== resolvedTableId));
+      if (resolvedToken !== undefined) {
+        const remaining = heldBillsRef.current.filter((h) => h.tokenNo !== resolvedToken);
+        heldBillsRef.current = remaining;
+        setHeldBills(remaining);
       }
       setSelectedTableId(null);
       setActiveTokenNo(null);
@@ -1987,18 +2356,866 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       };
       setOrders((prev) => [order, ...prev]);
       localStorage.setItem(COUNTER_KEY, String(invoiceNo));
-      setHeldBills((prev) => prev.filter((h) => h.id !== heldId));
-      if (selectedTableId === target.tableId && activeTokenNo === target.tokenNo) {
-        setCart([]);
-        setCustomerName('');
-        setCustomerPhone('');
-        resetPaymentDraft();
-        setSelectedTableId(null);
-        setActiveTokenNo(null);
-      }
+      const nextHeldList = heldBillsRef.current.filter((h) => h.id !== heldId);
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+      clearRemovedHeldTokenAcrossTabs(target);
       return order;
     },
-    [heldBills, orders, selectedTableId, activeTokenNo, resetPaymentDraft, setCustomerName, setCustomerPhone, setSelectedTableId]
+    [heldBills, orders, clearRemovedHeldTokenAcrossTabs]
+  );
+
+  const createDineInToken = useCallback(
+    (input: TokenRoundOrderInput): { token: HeldTableBill; order: Order } | null => {
+      if (!input.items || input.items.length === 0) return null;
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const currentHeld = heldBillsRef.current;
+      const currentOrders = ordersRef.current;
+
+      const tokenNo = getNextTokenNo(currentOrders, currentHeld);
+      const tableId = input.tableId || 'token-only';
+      const tableName = input.tableName?.trim() || 'Dine In';
+      const cleanName = input.customerName?.trim() || `Token ${tokenNo} Guest`;
+      const cleanPhone = input.customerPhone?.trim() || '';
+
+      const round1Items = input.items.map((it) => ({ ...it }));
+      const rounds: OrderRound[] = [
+        {
+          roundNo: 1,
+          items: round1Items,
+          createdAt: nowIso,
+          paidImmediately: input.payImmediately,
+          miniPrinted: true,
+        },
+      ];
+
+      const subtotal = roundCurrency(
+        round1Items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const discDraft = input.discount || { type: 'amount' as const, value: '' };
+      const disc = calculateDiscount(subtotal, discDraft);
+      const total = disc.netTotal;
+      const resolvedMode = input.paymentMode || 'Cash';
+      const normalizedSplit =
+        resolvedMode === SPLIT_PAYMENT_MODE && input.paymentSplit
+          ? {
+              cash: roundCurrency(input.paymentSplit.cash),
+              upi: roundCurrency(input.paymentSplit.upi),
+            }
+          : null;
+
+      let invoiceNo: string | number | undefined;
+      const payments: TokenPaymentRecord[] = [];
+      if (input.payImmediately) {
+        invoiceNo = getNextInvoiceNo(currentOrders, now);
+        payments.push({
+          id: `pay-${Date.now()}`,
+          amount: total,
+          mode: resolvedMode,
+          split: normalizedSplit,
+          time: nowIso,
+          roundNo: 1,
+        });
+      }
+
+      const token: HeldTableBill = {
+        id: `token-${Date.now()}`,
+        tableId,
+        tableName,
+        tokenNo,
+        guestType: input.guestType || 'walk-in',
+        status: 'OPEN',
+        items: round1Items,
+        rounds,
+        payments,
+        invoiceNo,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        discount: discDraft.value !== '' ? discDraft : undefined,
+        paymentMode: resolvedMode,
+        tableStatus: 'eating',
+        heldAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const nextHeldList = [token, ...currentHeld];
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+
+      const orderRecord: Order = {
+        invoiceNo: invoiceNo ?? `TOKEN-${tokenNo}`,
+        date: nowIso,
+        paymentMode: input.payImmediately ? resolvedMode : 'Not Paid',
+        paymentSplit: input.payImmediately ? normalizedSplit : null,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        items: round1Items,
+        subtotal,
+        discountAmount: disc.amount,
+        discountType: disc.amount > 0 ? disc.type : null,
+        discountValue: disc.amount > 0 ? disc.rate : 0,
+        parcelCharge: 0,
+        orderType: 'dine-in',
+        guestType: token.guestType,
+        tableId,
+        tableName,
+        tokenNo,
+        status: 'OPEN',
+        rounds,
+        payments,
+        paidBefore: 0,
+        payNow: input.payImmediately ? total : 0,
+        balanceDue: input.payImmediately ? 0 : total,
+        isPaid: input.payImmediately,
+        printMode: input.payImmediately ? 'both' : 'mini-only',
+        miniBillItems: round1Items,
+        miniBillHeaderTag: input.payImmediately ? 'PAID' : 'NOT PAID',
+        total,
+      };
+
+      if (input.payImmediately && invoiceNo) {
+        const nextOrders = [orderRecord, ...currentOrders];
+        ordersRef.current = nextOrders;
+        setOrders(nextOrders);
+        localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+      }
+
+      return { token, order: orderRecord };
+    },
+    []
+  );
+
+  const addRoundToDineInToken = useCallback(
+    (
+      heldId: string,
+      extraItems: CartItem[],
+      options: {
+        payImmediately: boolean;
+        paymentMode?: string;
+        paymentSplit?: PaymentSplit | null;
+        discount?: DiscountDraft;
+      }
+    ): { token: HeldTableBill; order: Order } | null => {
+      if (!extraItems || extraItems.length === 0) return null;
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      if (!target) return null;
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const prevRounds = getHeldBillRounds(target);
+      const nextRoundNo = prevRounds.length + 1;
+      const clonedExtra = extraItems.map((it) => ({ ...it }));
+      const nextRounds: OrderRound[] = [
+        ...prevRounds,
+        {
+          roundNo: nextRoundNo,
+          items: clonedExtra,
+          createdAt: nowIso,
+          paidImmediately: options.payImmediately,
+          miniPrinted: true,
+        },
+      ];
+
+      const mergedItems = mergeCartItems(nextRounds.map((r) => r.items));
+      const subtotal = roundCurrency(
+        mergedItems.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const extraSubtotal = roundCurrency(
+        clonedExtra.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const discDraft = options.discount ?? target.discount ?? { type: 'amount' as const, value: '' };
+      const disc = calculateDiscount(subtotal, discDraft);
+      const total = disc.netTotal;
+
+      const prevPayments = target.payments ? [...target.payments] : [];
+      const paidBefore = roundCurrency(getHeldBillPaidAmount(target));
+      const dueBeforePay = Math.max(0, roundCurrency(total - paidBefore));
+
+      let nextPayments = prevPayments;
+      let payNow = 0;
+      let invoiceNo = target.invoiceNo;
+
+      if (options.payImmediately && dueBeforePay > 0) {
+        const mode = options.paymentMode || target.paymentMode || 'Cash';
+        const normalizedSplit =
+          mode === SPLIT_PAYMENT_MODE && options.paymentSplit
+            ? {
+                cash: roundCurrency(options.paymentSplit.cash),
+                upi: roundCurrency(options.paymentSplit.upi),
+              }
+            : null;
+        payNow = dueBeforePay;
+        nextPayments = [
+          ...prevPayments,
+          {
+            id: `pay-${Date.now()}`,
+            amount: payNow,
+            mode,
+            split: normalizedSplit,
+            time: nowIso,
+            roundNo: nextRoundNo,
+          },
+        ];
+        if (!invoiceNo) {
+          invoiceNo = getNextInvoiceNo(ordersRef.current, now);
+        }
+      }
+
+      const paidAfter = roundCurrency(paidBefore + payNow);
+      const balanceDue = Math.max(0, roundCurrency(total - paidAfter));
+      const paySummary = buildTokenPaymentSummary(
+        nextPayments,
+        options.paymentMode || target.paymentMode || 'Cash'
+      );
+
+      const updatedToken: HeldTableBill = {
+        ...target,
+        items: mergedItems,
+        rounds: nextRounds,
+        payments: nextPayments,
+        invoiceNo,
+        discount: discDraft.value !== '' ? discDraft : undefined,
+        paymentMode: paySummary.paymentMode,
+        updatedAt: nowIso,
+      };
+
+      const nextHeldList = heldBillsRef.current.map((h) => (h.id === heldId ? updatedToken : h));
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+
+      const dbOrderRecord: Order = {
+        invoiceNo: invoiceNo ?? `TOKEN-${target.tokenNo}`,
+        date: nowIso,
+        paymentMode: nextPayments.length > 0 ? paySummary.paymentMode : 'Not Paid',
+        paymentSplit: nextPayments.length > 0 ? paySummary.paymentSplit : null,
+        customerName: target.customerName || `Token ${target.tokenNo} Guest`,
+        customerPhone: target.customerPhone || '',
+        items: mergedItems,
+        subtotal,
+        discountAmount: disc.amount,
+        discountType: disc.amount > 0 ? disc.type : null,
+        discountValue: disc.amount > 0 ? disc.rate : 0,
+        parcelCharge: 0,
+        orderType: 'dine-in',
+        guestType: target.guestType || 'walk-in',
+        tableId: target.tableId,
+        tableName: target.tableName,
+        tokenNo: target.tokenNo,
+        status: 'OPEN',
+        rounds: nextRounds,
+        payments: nextPayments,
+        paidBefore,
+        payNow,
+        balanceDue,
+        isPaid: balanceDue <= 0,
+        total,
+      };
+
+      if (options.payImmediately && invoiceNo) {
+        const exists = ordersRef.current.some(
+          (o) => String(o.invoiceNo) === String(invoiceNo)
+        );
+        const nextOrders = exists
+          ? ordersRef.current.map((o) =>
+              String(o.invoiceNo) === String(invoiceNo) ? dbOrderRecord : o
+            )
+          : [dbOrderRecord, ...ordersRef.current];
+        ordersRef.current = nextOrders;
+        setOrders(nextOrders);
+        localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+      }
+
+      const printPreviewOrder: Order = options.payImmediately
+        ? paidBefore <= 0
+          ? {
+              ...dbOrderRecord,
+              items: mergedItems,
+              subtotal,
+              discountAmount: disc.amount,
+              discountType: disc.amount > 0 ? disc.type : null,
+              discountValue: disc.amount > 0 ? disc.rate : 0,
+              total,
+              paidBefore: 0,
+              payNow: payNow || total,
+              balanceDue: 0,
+              isPaid: true,
+              printMode: 'customer-only',
+            }
+          : {
+              ...dbOrderRecord,
+              billTitle: `EXTRA BILL · TOKEN ${target.tokenNo}`,
+              items: clonedExtra,
+              subtotal: extraSubtotal,
+              discountAmount: 0,
+              total: payNow || extraSubtotal,
+              paidBefore: 0,
+              payNow: payNow || extraSubtotal,
+              balanceDue: 0,
+              isPaid: true,
+              printMode: 'both',
+              miniBillItems: clonedExtra,
+              miniBillHeaderTag: `EXTRA · ORDER ${nextRoundNo}`,
+            }
+        : {
+            ...dbOrderRecord,
+            printMode: 'mini-only',
+            miniBillItems: clonedExtra,
+            miniBillHeaderTag: `EXTRA · ORDER ${nextRoundNo}`,
+          };
+
+      return { token: updatedToken, order: printPreviewOrder };
+    },
+    []
+  );
+
+  const settleBalanceOnOpenToken = useCallback(
+    (
+      heldId: string,
+      options?: {
+        paymentMode?: string;
+        paymentSplit?: PaymentSplit | null;
+        discount?: DiscountDraft;
+      }
+    ): { token: HeldTableBill; order: Order } | null => {
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      if (!target) return null;
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const rounds = getHeldBillRounds(target);
+      const mergedItems = mergeCartItems(rounds.map((r) => r.items));
+      const subtotal = roundCurrency(
+        mergedItems.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const discDraft = options?.discount ?? target.discount ?? { type: 'amount' as const, value: '' };
+      const disc = calculateDiscount(subtotal, discDraft);
+      const total = disc.netTotal;
+
+      const prevPayments = target.payments ? [...target.payments] : [];
+      const paidBefore = roundCurrency(getHeldBillPaidAmount(target));
+      const payNow = Math.max(0, roundCurrency(total - paidBefore));
+      if (payNow <= 0) return null;
+
+      const resolvedMode = options?.paymentMode || target.paymentMode || 'Cash';
+      const normalizedSplit =
+        resolvedMode === SPLIT_PAYMENT_MODE && options?.paymentSplit
+          ? {
+              cash: roundCurrency(options.paymentSplit.cash),
+              upi: roundCurrency(options.paymentSplit.upi),
+            }
+          : null;
+
+      const unpaidRounds = rounds.filter((r) => !r.paidImmediately);
+      const unpaidItems =
+        unpaidRounds.length > 0
+          ? mergeCartItems(unpaidRounds.map((r) => r.items))
+          : rounds[rounds.length - 1]?.items || mergedItems;
+      const updatedRounds = rounds.map((r) => ({ ...r, paidImmediately: true }));
+
+      const nextPayments: TokenPaymentRecord[] = [
+        ...prevPayments,
+        {
+          id: `pay-${Date.now()}`,
+          amount: payNow,
+          mode: resolvedMode,
+          split: normalizedSplit,
+          time: nowIso,
+          roundNo: updatedRounds.length,
+        },
+      ];
+
+      const paySummary = buildTokenPaymentSummary(nextPayments, resolvedMode);
+      const invoiceNo = target.invoiceNo || getNextInvoiceNo(ordersRef.current, now);
+
+      const updatedToken: HeldTableBill = {
+        ...target,
+        rounds: updatedRounds,
+        payments: nextPayments,
+        invoiceNo,
+        discount: discDraft.value !== '' ? discDraft : undefined,
+        paymentMode: paySummary.paymentMode,
+        updatedAt: nowIso,
+      };
+
+      const nextHeldList = heldBillsRef.current.map((h) => (h.id === heldId ? updatedToken : h));
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+
+      const dbOrderRecord: Order = {
+        invoiceNo,
+        date: nowIso,
+        paymentMode: paySummary.paymentMode,
+        paymentSplit: paySummary.paymentSplit,
+        customerName: target.customerName || `Token ${target.tokenNo} Guest`,
+        customerPhone: target.customerPhone || '',
+        items: mergedItems,
+        subtotal,
+        discountAmount: disc.amount,
+        discountType: disc.amount > 0 ? disc.type : null,
+        discountValue: disc.amount > 0 ? disc.rate : 0,
+        parcelCharge: 0,
+        orderType: 'dine-in',
+        guestType: target.guestType || 'walk-in',
+        tableId: target.tableId,
+        tableName: target.tableName,
+        tokenNo: target.tokenNo,
+        status: 'OPEN',
+        rounds: updatedRounds,
+        payments: nextPayments,
+        paidBefore,
+        payNow,
+        balanceDue: 0,
+        isPaid: true,
+        total,
+      };
+
+      const exists = ordersRef.current.some(
+        (o) => String(o.invoiceNo) === String(invoiceNo)
+      );
+      const nextOrders = exists
+        ? ordersRef.current.map((o) =>
+            String(o.invoiceNo) === String(invoiceNo) ? dbOrderRecord : o
+          )
+        : [dbOrderRecord, ...ordersRef.current];
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
+      localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+
+      const extraSub = roundCurrency(
+        unpaidItems.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const extraBillPreview: Order =
+        paidBefore <= 0
+          ? {
+              ...dbOrderRecord,
+              items: mergedItems,
+              subtotal,
+              discountAmount: disc.amount,
+              discountType: disc.amount > 0 ? disc.type : null,
+              discountValue: disc.amount > 0 ? disc.rate : 0,
+              total,
+              paidBefore: 0,
+              payNow,
+              balanceDue: 0,
+              isPaid: true,
+              printMode: 'customer-only',
+            }
+          : {
+              ...dbOrderRecord,
+              billTitle: `EXTRA BILL · TOKEN ${target.tokenNo}`,
+              items: unpaidItems,
+              subtotal: extraSub,
+              discountAmount: 0,
+              total: payNow,
+              paidBefore: 0,
+              payNow,
+              balanceDue: 0,
+              isPaid: true,
+              printMode: 'customer-only',
+              miniBillItems: unpaidItems,
+              miniBillHeaderTag: 'EXTRA · PAID',
+            };
+
+      return { token: updatedToken, order: extraBillPreview };
+    },
+    []
+  );
+
+  const collectPayAndCloseDineInToken = useCallback(
+    (heldId: string, input?: TokenClosePaymentInput): Order | null => {
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      if (!target) return null;
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const prevRounds = getHeldBillRounds(target);
+      const extraItems = (input?.extraItems || []).filter((it) => it.qty > 0);
+      const hasExtra = extraItems.length > 0;
+
+      const nextRounds: OrderRound[] = hasExtra
+        ? [
+            ...prevRounds,
+            {
+              roundNo: prevRounds.length + 1,
+              items: extraItems.map((it) => ({ ...it })),
+              createdAt: nowIso,
+              paidImmediately: true,
+              miniPrinted: true,
+            },
+          ]
+        : prevRounds;
+
+      const mergedItems = mergeCartItems(nextRounds.map((r) => r.items));
+      const subtotal = roundCurrency(
+        mergedItems.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const discDraft = input?.discount ?? target.discount ?? { type: 'amount' as const, value: '' };
+      const disc = calculateDiscount(subtotal, discDraft);
+      const total = disc.netTotal;
+
+      const prevPayments = target.payments ? [...target.payments] : [];
+      const paidBefore = roundCurrency(getHeldBillPaidAmount(target));
+      const payNow = Math.max(0, roundCurrency(total - paidBefore));
+      const resolvedMode = input?.paymentMode || target.paymentMode || 'Cash';
+      const normalizedSplit =
+        resolvedMode === SPLIT_PAYMENT_MODE && input?.paymentSplit
+          ? {
+              cash: roundCurrency(input.paymentSplit.cash),
+              upi: roundCurrency(input.paymentSplit.upi),
+            }
+          : null;
+
+      const nextPayments: TokenPaymentRecord[] =
+        payNow > 0
+          ? [
+              ...prevPayments,
+              {
+                id: `pay-${Date.now()}`,
+                amount: payNow,
+                mode: resolvedMode,
+                split: normalizedSplit,
+                time: nowIso,
+                roundNo: nextRounds.length,
+              },
+            ]
+          : prevPayments;
+
+      const paySummary = buildTokenPaymentSummary(nextPayments, resolvedMode);
+      const invoiceNo = target.invoiceNo || getNextInvoiceNo(ordersRef.current, now);
+
+      const closedOrder: Order = {
+        invoiceNo,
+        date: nowIso,
+        paymentMode: paySummary.paymentMode,
+        paymentSplit: paySummary.paymentSplit,
+        customerName:
+          (input?.customerName ?? target.customerName)?.trim() || `Token ${target.tokenNo} Guest`,
+        customerPhone: (input?.customerPhone ?? target.customerPhone)?.trim() || '',
+        items: mergedItems,
+        subtotal,
+        discountAmount: disc.amount,
+        discountType: disc.amount > 0 ? disc.type : null,
+        discountValue: disc.amount > 0 ? disc.rate : 0,
+        parcelCharge: 0,
+        orderType: 'dine-in',
+        guestType: target.guestType || 'walk-in',
+        tableId: target.tableId,
+        tableName: target.tableName,
+        tokenNo: target.tokenNo,
+        status: 'CLOSED',
+        rounds: nextRounds,
+        payments: nextPayments,
+        paidBefore,
+        payNow,
+        balanceDue: 0,
+        isPaid: true,
+        printMode: hasExtra ? 'both' : 'customer-only',
+        miniBillItems: hasExtra ? extraItems.map((it) => ({ ...it })) : mergedItems,
+        miniBillHeaderTag: hasExtra ? 'EXTRA · PAID' : 'PAID',
+        total,
+      };
+
+      const exists = ordersRef.current.some(
+        (o) => String(o.invoiceNo) === String(invoiceNo)
+      );
+      const nextOrders = exists
+        ? ordersRef.current.map((o) =>
+            String(o.invoiceNo) === String(invoiceNo) ? closedOrder : o
+          )
+        : [closedOrder, ...ordersRef.current];
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
+      localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+
+      const nextHeldList = heldBillsRef.current.filter((h) => h.id !== heldId);
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+      clearRemovedHeldTokenAcrossTabs(target);
+
+      return closedOrder;
+    },
+    [clearRemovedHeldTokenAcrossTabs]
+  );
+
+  const closeSettledDineInToken = useCallback(
+    (heldId: string, printFinalBill = false): Order | null => {
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      if (!target) return null;
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const rounds = getHeldBillRounds(target);
+      const mergedItems = mergeCartItems(rounds.map((r) => r.items));
+      const subtotal = roundCurrency(
+        mergedItems.reduce((sum, it) => sum + it.unitPrice * it.qty, 0)
+      );
+      const discDraft = target.discount ?? { type: 'amount' as const, value: '' };
+      const disc = calculateDiscount(subtotal, discDraft);
+      const total = disc.netTotal;
+      const payments = target.payments ? [...target.payments] : [];
+      const paidTotal = roundCurrency(getHeldBillPaidAmount(target));
+      const paySummary = buildTokenPaymentSummary(payments, target.paymentMode || 'Cash');
+      const invoiceNo = target.invoiceNo || getNextInvoiceNo(ordersRef.current, now);
+
+      const closedOrder: Order = {
+        invoiceNo,
+        date: nowIso,
+        paymentMode: paySummary.paymentMode,
+        paymentSplit: paySummary.paymentSplit,
+        customerName: target.customerName?.trim() || `Token ${target.tokenNo} Guest`,
+        customerPhone: target.customerPhone?.trim() || '',
+        items: mergedItems,
+        subtotal,
+        discountAmount: disc.amount,
+        discountType: disc.amount > 0 ? disc.type : null,
+        discountValue: disc.amount > 0 ? disc.rate : 0,
+        parcelCharge: 0,
+        orderType: 'dine-in',
+        guestType: target.guestType || 'walk-in',
+        tableId: target.tableId,
+        tableName: target.tableName,
+        tokenNo: target.tokenNo,
+        status: 'CLOSED',
+        rounds,
+        payments,
+        paidBefore: paidTotal,
+        payNow: 0,
+        balanceDue: Math.max(0, roundCurrency(total - paidTotal)),
+        isPaid: total <= paidTotal,
+        printMode: 'customer-only',
+        miniBillItems: mergedItems,
+        miniBillHeaderTag: 'PAID',
+        total,
+      };
+
+      const exists = ordersRef.current.some(
+        (o) => String(o.invoiceNo) === String(invoiceNo)
+      );
+      const nextOrders = exists
+        ? ordersRef.current.map((o) =>
+            String(o.invoiceNo) === String(invoiceNo) ? closedOrder : o
+          )
+        : [closedOrder, ...ordersRef.current];
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
+      localStorage.setItem(COUNTER_KEY, String(invoiceNo));
+
+      const nextHeldList = heldBillsRef.current.filter((h) => h.id !== heldId);
+      heldBillsRef.current = nextHeldList;
+      setHeldBills(nextHeldList);
+      clearRemovedHeldTokenAcrossTabs(target);
+
+      return printFinalBill ? closedOrder : null;
+    },
+    [clearRemovedHeldTokenAcrossTabs]
+  );
+
+  const addingExtraToken =
+    (addingExtraTokenId && heldBills.find((h) => h.id === addingExtraTokenId)) || null;
+
+  const startAddingExtraToToken = useCallback(
+    (heldId: string) => {
+      const target = heldBillsRef.current.find((h) => h.id === heldId);
+      if (!target) return;
+
+      cartRef.current = [];
+      dineInMetaRef.current = {
+        ...dineInMetaRef.current,
+        orderType: 'dine-in',
+        editingOrder: null,
+        selectedTableId: target.tableId,
+        activeTokenNo: target.tokenNo,
+        addingExtraTokenId: target.id,
+        customerName: target.customerName || '',
+        customerPhone: target.customerPhone || '',
+        paymentMode: target.paymentMode || 'Cash',
+        discountDraft: target.discount || { type: 'amount', value: '' },
+      };
+
+      setEditingOrder(null);
+      setOrderType('dine-in');
+      setSelectedTableId(target.tableId);
+      setActiveTokenNo(target.tokenNo);
+      setAddingExtraTokenIdState(target.id);
+      setCart([]);
+      setCustomerName(target.customerName || '');
+      setCustomerPhone(target.customerPhone || '');
+      setPaymentMode(target.paymentMode || 'Cash');
+      setDiscountDraft(target.discount || { type: 'amount', value: '' });
+      setSplitDraft({ source: null, value: '' });
+      setIsCartOpen(false);
+    },
+    [setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]
+  );
+
+  const resetPosForMode = useCallback(
+    (mode: 'dine-in' | 'take-away') => {
+      cartRef.current = [];
+      dineInMetaRef.current = {
+        ...dineInMetaRef.current,
+        orderType: mode,
+        editingOrder: null,
+        selectedTableId: null,
+        activeTokenNo: null,
+        addingExtraTokenId: null,
+        customerName: '',
+        customerPhone: '',
+        paymentMode: 'Cash',
+        discountDraft: { type: 'amount', value: '' },
+      };
+
+      setEditingOrder(null);
+      setOrderType(mode);
+      setSelectedTableId(null);
+      setActiveTokenNo(null);
+      setAddingExtraTokenIdState(null);
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setPaymentMode('Cash');
+      setDiscountDraft({ type: 'amount', value: '' });
+      setSplitDraft({ source: null, value: '' });
+      setIsCartOpen(false);
+    },
+    [setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]
+  );
+
+  const startNewPosDineInToken = useCallback(
+    () => resetPosForMode('dine-in'),
+    [resetPosForMode]
+  );
+
+  const startNewPosTakeAwayOrder = useCallback(
+    () => resetPosForMode('take-away'),
+    [resetPosForMode]
+  );
+
+  const cancelAddingExtraToToken = useCallback(() => {
+    clearCart();
+    setIsCartOpen(false);
+  }, [clearCart]);
+
+  const holdPosDineInOrder = useCallback(
+    (printMiniBill = true): Order | null => {
+      const currentCart = cartRef.current;
+      if (currentCart.length === 0) return null;
+
+      const meta = dineInMetaRef.current;
+      if (meta.addingExtraTokenId) {
+        const res = addRoundToDineInToken(meta.addingExtraTokenId, currentCart, {
+          payImmediately: false,
+          discount: meta.discountDraft.value !== '' ? meta.discountDraft : undefined,
+        });
+        clearCart();
+        setIsCartOpen(false);
+        return printMiniBill && res ? res.order : null;
+      }
+
+      syncDineInHoldFromCart(currentCart);
+      const tokenNo = dineInMetaRef.current.activeTokenNo;
+      const held =
+        tokenNo !== null
+          ? heldBillsRef.current.find((h) => h.tokenNo === tokenNo) || null
+          : null;
+
+      if (held) {
+        const nowIso = new Date().toISOString();
+        const rounds = getHeldBillRounds(held).map((r) => ({
+          ...r,
+          miniPrinted: r.miniPrinted || printMiniBill,
+        }));
+        const updatedHeld: HeldTableBill = {
+          ...held,
+          rounds,
+          tableStatus: 'waiting',
+          updatedAt: nowIso,
+        };
+        const nextHeldList = heldBillsRef.current.map((h) =>
+          h.id === updatedHeld.id ? updatedHeld : h
+        );
+        heldBillsRef.current = nextHeldList;
+        setHeldBills(nextHeldList);
+
+        const allItems = mergeCartItems(rounds.map((r) => r.items));
+        const sub = roundCurrency(allItems.reduce((s, it) => s + it.unitPrice * it.qty, 0));
+        const disc = calculateDiscount(sub, updatedHeld.discount);
+        const paid = roundCurrency(getHeldBillPaidAmount(updatedHeld));
+        const due = Math.max(0, roundCurrency(disc.netTotal - paid));
+
+        clearCart();
+        setIsCartOpen(false);
+
+        if (printMiniBill) {
+          return {
+            invoiceNo: updatedHeld.invoiceNo ?? `TOKEN-${updatedHeld.tokenNo}`,
+            date: nowIso,
+            paymentMode: 'Not Paid',
+            customerName: updatedHeld.customerName || `Token ${updatedHeld.tokenNo} Guest`,
+            customerPhone: updatedHeld.customerPhone || '',
+            items: allItems,
+            subtotal: sub,
+            discountAmount: disc.amount,
+            discountType: disc.amount > 0 ? disc.type : null,
+            discountValue: disc.amount > 0 ? disc.rate : 0,
+            parcelCharge: 0,
+            total: disc.netTotal,
+            orderType: 'dine-in',
+            guestType: updatedHeld.guestType || 'walk-in',
+            tableId: updatedHeld.tableId,
+            tableName: updatedHeld.tableName,
+            tokenNo: updatedHeld.tokenNo,
+            status: 'OPEN',
+            rounds,
+            payments: updatedHeld.payments || [],
+            paidBefore: paid,
+            payNow: 0,
+            balanceDue: due,
+            isPaid: false,
+            printMode: 'mini-only',
+            miniBillItems: rounds[rounds.length - 1]?.items || allItems,
+            miniBillHeaderTag: 'NOT PAID',
+          };
+        }
+      } else {
+        clearCart();
+        setIsCartOpen(false);
+      }
+
+      return null;
+    },
+    [addRoundToDineInToken, clearCart, syncDineInHoldFromCart]
+  );
+
+  const payPosExtraItems = useCallback(
+    (meta: FinalizeOrderMeta): Order | null => {
+      const targetId = dineInMetaRef.current.addingExtraTokenId;
+      const currentCart = cartRef.current;
+      if (!targetId) return null;
+
+      if (currentCart.length === 0) {
+        const res = settleBalanceOnOpenToken(targetId, {
+          paymentMode: meta.paymentMode,
+          paymentSplit: meta.paymentSplit,
+          discount: meta.discount ?? dineInMetaRef.current.discountDraft,
+        });
+        clearCart();
+        setIsCartOpen(false);
+        return res ? res.order : null;
+      }
+
+      const res = addRoundToDineInToken(targetId, currentCart, {
+        payImmediately: true,
+        paymentMode: meta.paymentMode,
+        paymentSplit: meta.paymentSplit,
+        discount: meta.discount ?? dineInMetaRef.current.discountDraft,
+      });
+
+      clearCart();
+      setIsCartOpen(false);
+      return res ? res.order : null;
+    },
+    [addRoundToDineInToken, settleBalanceOnOpenToken, clearCart]
   );
 
   const deleteOrder = useCallback(
@@ -2014,6 +3231,16 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     },
     [editingOrder, cancelEditOrder]
   );
+
+  const clearAllOrders = useCallback(() => {
+    ordersRef.current = [];
+    setOrders([]);
+    localStorage.setItem(ORDERS_KEY, JSON.stringify([]));
+    localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo([], new Date())));
+    if (editingOrder) {
+      cancelEditOrder();
+    }
+  }, [editingOrder, cancelEditOrder]);
 
   const value: BillingContextValue = {
     cart,
@@ -2055,6 +3282,19 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     dineInGateTrigger,
     settleHeldBill,
     deleteHeldBill,
+    createDineInToken,
+    addRoundToDineInToken,
+    settleBalanceOnOpenToken,
+    collectPayAndCloseDineInToken,
+    closeSettledDineInToken,
+    addingExtraToken,
+    startAddingExtraToToken,
+    startNewPosDineInToken,
+    startNewPosTakeAwayOrder,
+    cancelAddingExtraToToken,
+    holdPosDineInOrder,
+    payPosExtraItems,
+    discardPosDraft,
     discountDraft,
     setDiscountDraft,
     discountSummary,
@@ -2076,6 +3316,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     orders,
     finalizeOrder,
     deleteOrder,
+    clearAllOrders,
     storeSettings,
     updateStoreSettings,
     categories,

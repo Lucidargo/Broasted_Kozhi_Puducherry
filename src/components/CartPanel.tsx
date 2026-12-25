@@ -4,7 +4,7 @@ import {
   Trash2, Minus, Plus, ReceiptText, X,
   ShoppingCart, ArrowRight, Pencil, Phone, User, Check, AlertCircle, ChevronDown, ChevronUp,
   Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent, LayoutGrid, Rows3,
-  UtensilsCrossed, Package,
+  UtensilsCrossed, Package, Printer, Clock,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import {
@@ -12,12 +12,14 @@ import {
   SPLIT_PAYMENT_MODE,
   roundCurrency,
   formatShortAmount,
+  calculateDiscount,
 } from '../utils/paymentUtils';
 import { getVariantIconComponent } from '../utils/variantConfig';
-import { formatDisplayInvoiceNo } from '../utils/invoiceUtils';
+import { formatDisplayInvoiceNo, getNextTokenNo } from '../utils/invoiceUtils';
+import { getHeldBillPaidAmount, getHeldBillSentItems } from '../utils/tokenOrderUtils';
 import StackedComboDeck, { type ComboDeckSlide } from './StackedComboDeck';
 import { useSyncedComboTick } from '../utils/comboSyncTick';
-import type { FinalizeOrderMeta, HeldTableBill } from '../types/billing';
+import type { FinalizeOrderMeta, HeldTableBill, Order } from '../types/billing';
 
 const VARIANTS = ['Normal', 'Nashville', 'Korean'];
 
@@ -29,15 +31,15 @@ interface CustomerSuggestion {
 
 interface CartPanelProps {
   onGenerateInvoice: (meta: FinalizeOrderMeta) => void;
+  onPreviewOrder?: (order: Order) => void;
 }
 
-export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
+export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPanelProps) {
   const {
     cart,
     updateQty,
     updateCartItemVariant,
     removeFromCart,
-    clearCart,
     cartSubtotal,
     cartTotal,
     cartCount,
@@ -58,6 +60,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     editingOrder,
     cancelEditOrder,
     orders,
+    heldBills,
     categories,
     comboOffers,
     pricingModes,
@@ -67,6 +70,11 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     selectedTableId,
     activeTokenNo,
     parcelCharge,
+    addingExtraToken,
+    cancelAddingExtraToToken,
+    holdPosDineInOrder,
+    payPosExtraItems,
+    discardPosDraft,
     resumeHeldBill,
     convertHeldToTakeAway,
     moveTakeAwayToDineIn,
@@ -75,6 +83,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     () => tables.find((t) => t.id === selectedTableId) || null,
     [tables, selectedTableId]
   );
+  const nextTokenNo = useMemo(() => getNextTokenNo(orders, heldBills), [orders, heldBills]);
 
   const { itemMetaMap, itemImageByNameMap } = useMemo(() => {
     const metaMap = new Map<
@@ -167,11 +176,52 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     };
   }, []);
 
+  const isAddingExtra = Boolean(orderType === 'dine-in' && addingExtraToken);
+  const previousSentItems = useMemo(
+    () => (addingExtraToken ? getHeldBillSentItems(addingExtraToken) : []),
+    [addingExtraToken]
+  );
+  const previousSentQty = useMemo(
+    () => previousSentItems.reduce((s, it) => s + (Number(it.qty) || 0), 0),
+    [previousSentItems]
+  );
+  const previousSentSubtotal = useMemo(
+    () => roundCurrency(previousSentItems.reduce((s, it) => s + it.unitPrice * it.qty, 0)),
+    [previousSentItems]
+  );
+  const paidBefore = useMemo(
+    () => (addingExtraToken ? roundCurrency(getHeldBillPaidAmount(addingExtraToken)) : 0),
+    [addingExtraToken]
+  );
+  const isUnpaidContinuation = Boolean(
+    isAddingExtra && paidBefore <= 0 && previousSentItems.length > 0
+  );
+  const canSubmitOrder = cart.length > 0 || isUnpaidContinuation;
+  const displayItemCount = isUnpaidContinuation ? previousSentQty + cartCount : cartCount;
+  const combinedSubtotal = useMemo(
+    () => (isAddingExtra ? roundCurrency(previousSentSubtotal + cartSubtotal) : cartSubtotal),
+    [isAddingExtra, previousSentSubtotal, cartSubtotal]
+  );
+  const effectiveDiscountSummary = useMemo(
+    () =>
+      isAddingExtra
+        ? calculateDiscount(combinedSubtotal, discountDraft)
+        : discountSummary,
+    [isAddingExtra, combinedSubtotal, discountDraft, discountSummary]
+  );
+  const effectiveHasDiscount = effectiveDiscountSummary.amount > 0;
+  const chargeTotal = useMemo(() => {
+    if (isAddingExtra) {
+      return Math.max(0, roundCurrency(effectiveDiscountSummary.netTotal - paidBefore));
+    }
+    return cartTotal;
+  }, [isAddingExtra, effectiveDiscountSummary.netTotal, paidBefore, cartTotal]);
+
   const { cashAmount, upiAmount } = useMemo(() => {
-    if (cartTotal <= 0 || !splitDraft?.source || splitDraft.value === '') {
+    if (chargeTotal <= 0 || !splitDraft?.source || splitDraft.value === '') {
       return { cashAmount: '', upiAmount: '' };
     }
-    const maxAllowed = roundCurrency(cartTotal);
+    const maxAllowed = roundCurrency(chargeTotal);
     const rawStr = splitDraft.value;
     const numeric = rawStr === '0.' ? 0 : parseFloat(rawStr);
     if (!Number.isFinite(numeric)) {
@@ -186,7 +236,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
       return { cashAmount: primaryStr, upiAmount: remainderStr };
     }
     return { cashAmount: remainderStr, upiAmount: primaryStr };
-  }, [splitDraft, cartTotal]);
+  }, [splitDraft, chargeTotal]);
 
   const savedCustomers = useMemo<CustomerSuggestion[]>(() => {
     const map = new Map<string, CustomerSuggestion>();
@@ -350,16 +400,15 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     parsedUpi >= 0;
   const splitSumMatches =
     hasValidSplitNumbers &&
-    Math.abs(roundCurrency(parsedCash + parsedUpi) - roundCurrency(cartTotal)) < 0.01;
-  const requiresBothPositive = cartTotal > 1;
+    Math.abs(roundCurrency(parsedCash + parsedUpi) - roundCurrency(chargeTotal)) < 0.01;
+  const requiresBothPositive = chargeTotal > 1;
   const bothSidesPositive = !requiresBothPositive || (parsedCash > 0 && parsedUpi > 0);
   const isSplitValid = !isSplitMode || (splitSumMatches && bothSidesPositive);
-  const isDineInCustomerMissing =
-    orderType === 'dine-in' && (!customerPhone.trim() || !customerName.trim());
+  const isDineInCustomerMissing = false;
 
   const discountMode: 'amount' | 'percent' = discountDraft?.type === 'percent' ? 'percent' : 'amount';
   const discountRaw = String(discountDraft?.value ?? '');
-  const hasDiscount = discountSummary.amount > 0;
+  const hasDiscount = effectiveHasDiscount;
 
   const handleSelectPaymentMode = (mode: string) => {
     setPaymentMode(mode);
@@ -387,7 +436,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     const numericVal = normalizedRaw === '0.' ? 0 : parseFloat(normalizedRaw);
     if (!Number.isFinite(numericVal)) return;
 
-    const maxAllowed = roundCurrency(cartTotal);
+    const maxAllowed = roundCurrency(chargeTotal);
     const prevValue = field === 'cash' ? cashAmount : upiAmount;
 
     if (numericVal > maxAllowed) {
@@ -406,9 +455,9 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
   };
 
   const handleQuickHalfSplit = () => {
-    if (cartTotal <= 0) return;
+    if (chargeTotal <= 0) return;
     const cashHalf = roundCurrency(
-      Number.isInteger(cartTotal) ? Math.ceil(cartTotal / 2) : cartTotal / 2
+      Number.isInteger(chargeTotal) ? Math.ceil(chargeTotal / 2) : chargeTotal / 2
     );
     setSplitDraft({ source: 'cash', value: formatShortAmount(cashHalf) });
     setSplitWarning('');
@@ -441,7 +490,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     const numericVal = normalized === '0.' ? 0 : parseFloat(normalized);
     if (!Number.isFinite(numericVal)) return;
 
-    const maxAllowed = discountMode === 'percent' ? 100 : roundCurrency(cartSubtotal);
+    const maxAllowed = discountMode === 'percent' ? 100 : roundCurrency(combinedSubtotal);
     if (numericVal > maxAllowed) {
       setDiscountDraft({ type: discountMode, value: formatShortAmount(maxAllowed) });
       return;
@@ -458,8 +507,21 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     setDiscountDraft({ type: discountMode, value: strVal });
   };
 
+  const handleHoldDineIn = (printMiniBill: boolean) => {
+    if (cart.length === 0 || isProceeding) return;
+    const previewOrder = holdPosDineInOrder(printMiniBill);
+    setCustomerName('');
+    setCustomerPhone('');
+    resetPaymentDraft();
+    setSplitWarning('');
+    setShowCheckoutDetails(true);
+    if (previewOrder && onPreviewOrder) {
+      onPreviewOrder(previewOrder);
+    }
+  };
+
   const handleProceed = () => {
-    if (cart.length === 0 || isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding) return;
+    if (!canSubmitOrder || isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding) return;
     const paymentSplit = isSplitMode
       ? { cash: roundCurrency(parsedCash), upi: roundCurrency(parsedUpi) }
       : null;
@@ -479,6 +541,20 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     setIsProceeding(true);
     if (proceedTimerRef.current) clearTimeout(proceedTimerRef.current);
     proceedTimerRef.current = setTimeout(() => {
+      if (isAddingExtra) {
+        const extraOrder = payPosExtraItems(snapshot);
+        setCustomerName('');
+        setCustomerPhone('');
+        resetPaymentDraft();
+        setSplitWarning('');
+        setShowCheckoutDetails(true);
+        setIsProceeding(false);
+        setIsCartOpen(false);
+        if (extraOrder && onPreviewOrder) {
+          onPreviewOrder(extraOrder);
+        }
+        return;
+      }
       onGenerateInvoice(snapshot);
       setCustomerName('');
       setCustomerPhone('');
@@ -528,12 +604,35 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
 
       <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-gray-600 font-semibold">
         <span className="truncate">
-          Subtotal ({cartCount} {cartCount === 1 ? 'item' : 'items'})
+          {isUnpaidContinuation
+            ? `Added New (${cartCount} ${cartCount === 1 ? 'item' : 'items'})`
+            : isAddingExtra
+            ? 'New Extra'
+            : 'Subtotal'}{' '}
+          {!isUnpaidContinuation ? `(${cartCount} ${cartCount === 1 ? 'item' : 'items'})` : ''}
         </span>
         <span className="tabular-nums font-bold text-gray-900 shrink-0">
           ₹{formatShortAmount(cartSubtotal)}
         </span>
       </div>
+      {isAddingExtra && (
+        <>
+          <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-gray-600 font-semibold">
+            <span className="truncate">
+              {isUnpaidContinuation ? `Previous Held (${previousSentQty} items)` : 'Previous Rounds'}
+            </span>
+            <span className="tabular-nums font-bold text-gray-900 shrink-0">
+              ₹{formatShortAmount(previousSentSubtotal)}
+            </span>
+          </div>
+          {paidBefore > 0 && (
+            <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-bold">
+              <span className="truncate">Already Paid</span>
+              <span className="tabular-nums shrink-0">-₹{formatShortAmount(paidBefore)}</span>
+            </div>
+          )}
+        </>
+      )}
       {orderType === 'take-away' && parcelCharge > 0 && (
         <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-amber-700 font-bold animate-fadeSlideUp">
           <span className="truncate">Parcel Charge</span>
@@ -544,19 +643,21 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
         <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-emerald-600 font-bold animate-fadeSlideUp">
           <span className="truncate">
             Discount
-            {discountMode === 'percent' && discountSummary.rate > 0
-              ? ` (${formatShortAmount(discountSummary.rate)}%)`
+            {discountMode === 'percent' && effectiveDiscountSummary.rate > 0
+              ? ` (${formatShortAmount(effectiveDiscountSummary.rate)}%)`
               : ''}
           </span>
           <span className="tabular-nums shrink-0">
-            -₹{formatShortAmount(discountSummary.amount)}
+            -₹{formatShortAmount(effectiveDiscountSummary.amount)}
           </span>
         </div>
       )}
       <div className="relative z-10 flex items-center justify-between gap-2 pt-1.5 mt-0.5 border-t border-rose-200/75">
-        <span className="text-[13px] font-black text-gray-900 tracking-tight">Total Amount</span>
+        <span className="text-[13px] font-black text-gray-900 tracking-tight">
+          {isUnpaidContinuation ? 'Total Bill' : isAddingExtra ? 'Balance Due' : 'Total Amount'}
+        </span>
         <span className="text-xl sm:text-[22px] font-black text-[#DC0914] tabular-nums tracking-tight leading-none">
-          ₹{formatShortAmount(cartTotal)}
+          ₹{formatShortAmount(chargeTotal)}
         </span>
       </div>
     </div>
@@ -566,13 +667,13 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
     <button
       type="button"
       onClick={handleProceed}
-      disabled={isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding}
+      disabled={!canSubmitOrder || isNameMismatch || !isSplitValid || isDineInCustomerMissing || isProceeding}
       className={`group relative overflow-hidden w-full ${
         compact ? 'py-2.5 px-3' : 'py-2.5 px-3'
       } text-white font-extrabold rounded-full transition-all duration-300 active:scale-[0.98] flex items-center justify-between gap-2 cursor-pointer ${
         isProceeding
           ? 'scale-[0.98] bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 shadow-[0_8px_22px_rgba(16,185,129,0.38)] ring-2 ring-emerald-300/60'
-          : isNameMismatch || !isSplitValid || isDineInCustomerMissing
+          : !canSubmitOrder || isNameMismatch || !isSplitValid || isDineInCustomerMissing
           ? 'bg-gray-400 cursor-not-allowed opacity-70'
           : editingOrder
           ? 'btn-sheen bg-gradient-to-r from-amber-600 via-amber-600 to-amber-700 shadow-[0_8px_22px_rgba(217,119,6,0.34)] hover:shadow-[0_12px_28px_rgba(217,119,6,0.42)] hover:-translate-y-0.5'
@@ -612,7 +713,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
       {!compact && (
         <span className="relative z-10 min-w-[30px] flex items-center justify-start shrink-0 pl-8">
           <span className="bg-white/18 text-white text-[10.5px] font-black px-2 py-0.5 rounded-full backdrop-blur-xs tabular-nums">
-            ₹{formatShortAmount(cartTotal)}
+            ₹{formatShortAmount(chargeTotal)}
           </span>
         </span>
       )}
@@ -627,14 +728,51 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
           {isProceeding
             ? editingOrder
               ? 'Updating Bill…'
+              : isUnpaidContinuation
+              ? 'Generating Customer Bill…'
+              : isAddingExtra
+              ? 'Settling Extra…'
               : 'Generating Bill…'
             : editingOrder
             ? `Update (${formatDisplayInvoiceNo(editingOrder.invoiceNo)})`
+            : isUnpaidContinuation
+            ? `Pay ₹${formatShortAmount(chargeTotal)} · Customer Bill`
+            : isAddingExtra
+            ? `Pay Extra ₹${formatShortAmount(chargeTotal)} & Print`
             : 'Proceed to Bill'}
         </span>
       </span>
     </button>
   );
+
+  const renderDineInHoldActions = () => {
+    if (orderType !== 'dine-in' || editingOrder || cart.length === 0) return null;
+    return (
+      <div className="grid grid-cols-2 gap-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => handleHoldDineIn(true)}
+          disabled={isProceeding}
+          title="Keep token open as Not Paid and print Mini Bill only (kitchen copy)"
+          className="h-9 px-3 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300/90 text-[11px] font-black flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer shadow-2xs"
+        >
+          <Printer size={12.5} className="text-[#C81020] shrink-0" />
+          <span className="truncate">{isAddingExtra ? 'Hold Extra · Mini Bill' : 'Hold · Mini Bill'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleHoldDineIn(false)}
+          disabled={isProceeding}
+          title="Hold in running tokens as waiting / not paid without printing yet"
+          className="h-9 px-3 rounded-full bg-white hover:bg-rose-50 text-gray-800 hover:text-[#C81020] border border-rose-200/90 text-[11px] font-black flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer shadow-2xs"
+        >
+          <Clock size={12.5} className="text-[#C81020] shrink-0" />
+          <span className="truncate">{isAddingExtra ? 'Hold Extra Only' : 'Hold Only'}</span>
+        </button>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -682,12 +820,14 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                   {editingOrder ? `Invoice ${formatDisplayInvoiceNo(editingOrder.invoiceNo)}` : 'Current Order'}
                 </h3>
                 <span className="animate-pop-badge text-[11px] bg-[#FFE1E6] text-[#C80815] font-black px-2 py-0.5 rounded-full border border-rose-200/80 shrink-0">
-                  {cartCount}
+                  {displayItemCount}
                 </span>
               </div>
               <p className="text-[11px] font-semibold text-gray-500 leading-none mt-0.5">
-                {cart.length === 0
+                {!canSubmitOrder
                   ? 'Ready to add menu items'
+                  : isUnpaidContinuation
+                  ? `${previousSentQty + cartCount} items (${previousSentItems.length} held${cart.length > 0 ? ` + ${cart.length} new` : ''}) · ₹${formatShortAmount(chargeTotal)}`
                   : `${cart.length} line item${cart.length !== 1 ? 's' : ''} · ₹${formatShortAmount(cartTotal)}`}
               </p>
             </div>
@@ -731,12 +871,12 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
 
                 <button
                   type="button"
-                  onClick={clearCart}
+                  onClick={isAddingExtra ? cancelAddingExtraToToken : discardPosDraft}
                   className="flex items-center gap-1 text-[11px] font-extrabold text-[#DC0914] bg-[#FFF1F2] hover:bg-[#DC0914] hover:text-white border border-rose-200 hover:border-[#DC0914] px-2.5 py-1.5 rounded-full transition-all duration-200 active:scale-95 cursor-pointer"
-                  title="Remove all items from cart"
+                  title={isAddingExtra ? 'Cancel adding extra items to this token' : 'Remove all items from cart'}
                 >
                   <Trash2 size={11.5} />
-                  <span>Clear All</span>
+                  <span>{isAddingExtra ? 'Cancel Extra' : 'Clear All'}</span>
                 </button>
               </>
             )}
@@ -817,6 +957,9 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                 <span>
                   {parcelCharge > 0 ? `Parcel +₹${parcelCharge}` : 'Take Away Parcel'}
                 </span>
+                <span className="text-[10px] font-black text-[#DC0914]">
+                  · #{nextTokenNo}
+                </span>
               </div>
               {cartCount > 0 && (
                 <button
@@ -849,25 +992,133 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
           </div>
         )}
 
+        {isAddingExtra && addingExtraToken && (
+          <div className="bg-gradient-to-r from-rose-100 via-rose-50 to-amber-50 border-b border-rose-200 px-4 py-2 flex items-center justify-between text-xs text-rose-950 font-extrabold shrink-0 animate-fadeSlideUp">
+            <span className="flex items-center gap-1.5 truncate">
+              <UtensilsCrossed size={13} className="text-[#C81020] shrink-0" />
+              <span className="truncate">
+                {isUnpaidContinuation
+                  ? `Unpaid Token #${addingExtraToken.tokenNo} · Held ₹${formatShortAmount(previousSentSubtotal)}`
+                  : `Adding Extra · Token #${addingExtraToken.tokenNo} · Paid ₹${formatShortAmount(paidBefore)}`}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={cancelAddingExtraToToken}
+              className="text-[10.5px] bg-white hover:bg-[#C81020] text-[#C81020] hover:text-white border border-rose-300 px-2.5 py-0.5 rounded-full font-extrabold transition active:scale-95 shadow-2xs shrink-0 cursor-pointer"
+            >
+              Cancel Extra
+            </button>
+          </div>
+        )}
+
         <div
           className="flex-1 overflow-y-auto px-3.5 pt-3 pb-5 space-y-2.5 bg-gradient-to-b from-[#FFFDFD] via-[#FFF8F9] to-[#FFF1F3]"
           onScroll={() => {
             if (openVariantKey) setOpenVariantKey(null);
           }}
         >
-          {cart.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-center py-20 px-4 animate-fadeSlideUp">
-              <div className="w-20 h-20 rounded-3xl bg-white border border-rose-200/70 shadow-md flex items-center justify-center mb-4 relative">
-                <ShoppingCart size={32} className="text-[#DC0914]/80" />
-                <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#DC0914] text-white text-xs font-black flex items-center justify-center shadow-xs">
-                  0
+          {isAddingExtra && previousSentItems.length > 0 && (
+            <div
+              className={`rounded-2xl border px-3 py-2.5 space-y-2 shadow-2xs ${
+                isUnpaidContinuation
+                  ? 'bg-gradient-to-br from-amber-50/75 via-white to-rose-50/60 border-amber-300/90'
+                  : 'bg-white/85 border-[#E5DAC8]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                <span className={isUnpaidContinuation ? 'text-amber-950' : 'text-[#6E645A]'}>
+                  {isUnpaidContinuation
+                    ? `Previous Held Items · Unpaid (${previousSentQty} qty)`
+                    : `Already Sent (${previousSentItems.length} item${previousSentItems.length === 1 ? '' : 's'})`}
+                </span>
+                <span className="tabular-nums text-[#C81020]">
+                  ₹{formatShortAmount(previousSentSubtotal)}
                 </span>
               </div>
-              <p className="font-black text-gray-800 text-base">Your order is empty</p>
-              <p className="text-xs text-gray-500 mt-1 max-w-[220px] leading-relaxed">
-                Tap any dish from the menu grid to start building this bill.
-              </p>
+              <div className="space-y-1.5 border-t border-dashed border-[#E6DAC6] pt-2">
+                {previousSentItems.map((it) => {
+                  const prevImage =
+                    (it.itemId && itemMetaMap.get(it.itemId)?.image) ||
+                    itemMetaMap.get(it.key.split('__')[0])?.image ||
+                    itemImageByNameMap.get(it.name.toLowerCase());
+                  return (
+                    <div
+                      key={it.key}
+                      className="flex items-center justify-between gap-2.5 rounded-xl bg-white/90 border border-rose-100/90 px-2 py-1.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        {isUnpaidContinuation && (
+                          <div className="w-8 h-8 rounded-lg overflow-hidden bg-rose-50 border border-rose-100 shrink-0 flex items-center justify-center">
+                            {prevImage ? (
+                              <img
+                                src={prevImage}
+                                alt={it.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-[10px] font-black text-[#DC0914]">BK</span>
+                            )}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-[#1B1717] truncate text-[12px]">
+                            {it.qty} × {it.name}
+                          </p>
+                          {it.variant && !it.key.startsWith('combo__') && (
+                            <p className="text-[10px] font-semibold text-[#7D7165] truncate">
+                              {it.variant} · ₹{formatShortAmount(it.unitPrice)} each
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span className="tabular-nums font-black text-[#1B1717] shrink-0 text-[12.5px]">
+                        ₹{formatShortAmount(it.unitPrice * it.qty)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
+          )}
+
+          {isUnpaidContinuation && cart.length > 0 && (
+            <div className="flex items-center justify-between px-1 pt-0.5 text-[10.5px] font-black uppercase tracking-wider text-[#DC0914]">
+              <span>Newly Added Items ({cartCount} qty)</span>
+              <span className="tabular-nums">₹{formatShortAmount(cartSubtotal)}</span>
+            </div>
+          )}
+
+          {cart.length === 0 ? (
+            isUnpaidContinuation ? (
+              <div className="rounded-2xl border border-dashed border-rose-200 bg-white/80 py-6 px-4 text-center space-y-1">
+                <p className="text-xs font-extrabold text-gray-800">
+                  Add extra items from the menu OR tap Pay below to finish Customer Bill
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  Previous held items above are included in the Customer Bill (no Mini Bill).
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-center py-20 px-4 animate-fadeSlideUp">
+                <div className="w-20 h-20 rounded-3xl bg-white border border-rose-200/70 shadow-md flex items-center justify-center mb-4 relative">
+                  <ShoppingCart size={32} className="text-[#DC0914]/80" />
+                  <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#DC0914] text-white text-xs font-black flex items-center justify-center shadow-xs">
+                    0
+                  </span>
+                </div>
+                <p className="font-black text-gray-800 text-base">
+                  {isAddingExtra && addingExtraToken
+                    ? `Adding extra to Token #${addingExtraToken.tokenNo}`
+                    : 'Your order is empty'}
+                </p>
+                <p className="text-xs text-gray-500 mt-1 max-w-[240px] leading-relaxed">
+                  {isAddingExtra
+                    ? 'Tap any dish from the menu grid to add extra items to this running token.'
+                    : 'Tap any dish from the menu grid to start building this bill.'}
+                </p>
+              </div>
+            )
           ) : (
             <div
               className={
@@ -1160,7 +1411,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
           )}
         </div>
 
-        {cart.length > 0 && (
+        {canSubmitOrder && (
           <div className="border-t border-rose-200/70 px-3.5 sm:px-4 pt-3 pb-3 space-y-2.5 bg-gradient-to-b from-[#FFF5F7] via-[#FFF9FA] to-[#FFF1F4] shadow-[0_-10px_28px_rgba(24,10,14,0.06)] shrink-0 relative z-40">
             {/* Soft rose curved wave backdrop inside checkout area (clipped independently so popovers stay unclipped) */}
             <div className="pointer-events-none select-none absolute inset-0 overflow-hidden">
@@ -1219,17 +1470,6 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                         <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 truncate">
                           Customer Details
                         </span>
-                        {orderType === 'dine-in' && (
-                          <span
-                            className={`text-[9px] font-black px-1.5 py-0.2 rounded-full ${
-                              isDineInCustomerMissing
-                                ? 'bg-red-100 text-[#DC0914]'
-                                : 'bg-emerald-100 text-emerald-700'
-                            }`}
-                          >
-                            {isDineInCustomerMissing ? 'Required *' : 'Stored ✓'}
-                          </span>
-                        )}
                       </div>
                       {(customerPhone || customerName) && (
                         <button
@@ -1430,13 +1670,6 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                       </div>
                     </div>
 
-                    {isDineInCustomerMissing && (
-                      <div className="flex items-center gap-1.5 text-[10.5px] text-[#DC0914] bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5 font-bold">
-                        <AlertCircle size={13} className="shrink-0" />
-                        <span>Customer Phone No &amp; Name are required for Dine-In billing.</span>
-                      </div>
-                    )}
-
                     {isNameMismatch && existingCustomerForPhone && (
                       <div className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2 font-semibold animate-fadeSlideUp">
                         <AlertCircle size={14} className="shrink-0 text-red-500 mt-0.5" />
@@ -1598,7 +1831,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                           <div className="h-[28px] flex items-center justify-between text-[10px] font-semibold text-gray-600 bg-rose-50/70 border border-rose-200/70 rounded-full px-2.5">
                             <span>Auto-splits</span>
                             <span className="font-extrabold text-[#DC0914] tabular-nums">
-                              Max ₹{formatShortAmount(cartTotal)}
+                              Max ₹{formatShortAmount(chargeTotal)}
                             </span>
                           </div>
                         ) : requiresBothPositive && (parsedCash === 0 || parsedUpi === 0) ? (
@@ -1615,7 +1848,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                               </span>
                             </span>
                             <span className="text-emerald-700 tabular-nums shrink-0">
-                              = ₹{formatShortAmount(cartTotal)}
+                              = ₹{formatShortAmount(chargeTotal)}
                             </span>
                           </div>
                         ) : null}
@@ -1692,7 +1925,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                     <div className="grid grid-cols-4 gap-1.5">
                       {(discountMode === 'percent' ? [5, 10, 15, 20] : [10, 20, 50, 100]).map(
                         (preset) => {
-                          const isDisabled = discountMode === 'amount' && preset > cartSubtotal;
+                          const isDisabled = discountMode === 'amount' && preset > combinedSubtotal;
                           const isSelected = discountRaw === String(preset) && hasDiscount;
                           return (
                             <button
@@ -1759,6 +1992,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                 </div>
                 <div className="pt-1.5">{renderProceedButton(true)}</div>
               </div>
+              {renderDineInHoldActions()}
               </div>
             ) : (
               <button
@@ -1778,7 +2012,7 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                   </span>
                   {hasDiscount && (
                     <span className="text-[10px] font-extrabold text-emerald-700 bg-[#ECFDF5] border border-emerald-200 px-1.5 py-0.5 rounded-full shrink-0">
-                      -₹{formatShortAmount(discountSummary.amount)}
+                      -₹{formatShortAmount(effectiveDiscountSummary.amount)}
                     </span>
                   )}
                   {(isNameMismatch || !isSplitValid) && (
@@ -1788,13 +2022,16 @@ export default function CartPanel({ onGenerateInvoice }: CartPanelProps) {
                   )}
                 </div>
                 <span className="text-xs font-black text-[#DC0914] tabular-nums shrink-0">
-                  Total ₹{formatShortAmount(cartTotal)}
+                  {isAddingExtra ? 'Due ' : 'Total '}₹{formatShortAmount(chargeTotal)}
                 </span>
               </button>
             )}
 
             {!showCheckoutDetails && (
-              <div className="relative z-10">{renderProceedButton(false)}</div>
+              <div className="relative z-10 space-y-2">
+                {renderProceedButton(false)}
+                {renderDineInHoldActions()}
+              </div>
             )}
           </div>
         )}

@@ -17,7 +17,7 @@ export default function UpdateNotification() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; right: number }>({ top: 64, right: 16 });
-  const [installedVersion, setInstalledVersion] = useState('1.0.8');
+  const [installedVersion, setInstalledVersion] = useState('1.0.9');
 
   const updatePopoverPosition = useCallback(() => {
     if (!dropdownRef.current) return;
@@ -158,14 +158,14 @@ export default function UpdateNotification() {
           setIsDropdownOpen((v) => !v);
         }}
         title="Software Updates & Release Notes"
-        className={`flex items-center gap-1.5 px-3 py-2 rounded-[10px] text-xs font-extrabold shadow-sm transition-all duration-300 active:scale-95 border ${
+        className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-extrabold shadow-2xs transition-all duration-300 active:scale-95 border cursor-pointer ${
           isReadyToRestart
             ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-400 animate-bounce'
             : isDownloading
               ? 'bg-amber-500 text-white border-amber-400'
               : updateAvailable
-                ? 'bg-red-50 text-bk-red border-red-300 hover:bg-bk-red hover:text-white'
-                : 'bg-bk-cream text-bk-charcoal/80 border-bk-gold/40 hover:border-bk-gold hover:bg-white'
+                ? 'bg-rose-50 text-[#DC0914] border-rose-300 hover:bg-[#DC0914] hover:text-white'
+                : 'bg-[#FFF9E8] text-[#1B1717] border-amber-300/80 hover:border-amber-400 hover:bg-white'
         }`}
       >
         <div className="relative flex items-center justify-center">

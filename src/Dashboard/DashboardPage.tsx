@@ -17,7 +17,7 @@ import QuickStatsCard from './QuickStatsCard';
 import PaymentBreakdown from './PaymentBreakdown';
 import TopItemsTable from './TopItemsTable';
 import RecentTransactions from './RecentTransactions';
-import type { Order, TableOrderSection } from '../types/billing';
+import type { Order } from '../types/billing';
 
 export type DashboardTimeFilter = 'Today' | 'Yesterday' | 'Week' | 'Month' | 'All Time' | 'Custom';
 
@@ -32,7 +32,7 @@ interface DashboardPageProps {
   onViewOrder: (order: Order) => void;
   onToggleSidebar: () => void;
   onNavigateOrders?: () => void;
-  onNavigateTables?: (section?: TableOrderSection) => void;
+  onNavigateTokens?: () => void;
   onNavigateMenu?: () => void;
 }
 
@@ -49,7 +49,7 @@ export default function DashboardPage({
   onViewOrder,
   onToggleSidebar,
   onNavigateOrders,
-  onNavigateTables,
+  onNavigateTokens,
   onNavigateMenu,
 }: DashboardPageProps) {
   const now = new Date();
@@ -291,7 +291,7 @@ export default function DashboardPage({
           <div className="xl:col-span-4 min-w-0 flex">
             <QuickStatsCard
               ordersProp={filteredOrders}
-              onNavigateTables={onNavigateTables}
+              onNavigateTokens={onNavigateTokens}
               onNavigateOrders={onNavigateOrders}
             />
           </div>

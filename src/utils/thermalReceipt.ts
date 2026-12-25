@@ -170,15 +170,27 @@ export function buildThermalReceiptHtml({
 
   const items = Array.isArray(activeOrder.items) ? activeOrder.items : [];
   const totalQty = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const miniItems =
+    Array.isArray(activeOrder.miniBillItems) && activeOrder.miniBillItems.length > 0
+      ? activeOrder.miniBillItems
+      : items;
+  const miniTotalQty = miniItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   const tokenNo = activeOrder.tokenNo ?? parseInvoiceNo(activeOrder.invoiceNo)?.seq ?? activeOrder.invoiceNo;
   const parcelAmt =
     activeOrder.orderType === 'take-away' ? Number(activeOrder.parcelCharge || 0) : 0;
-  const orderModeText =
-    activeOrder.orderType === 'take-away'
-      ? 'Take Away · Parcel'
-      : activeOrder.tableName
-      ? `Dine In · ${activeOrder.tableName}`
-      : 'Dine In';
+  const orderModeText = activeOrder.billTitle
+    ? String(activeOrder.billTitle)
+    : activeOrder.orderType === 'take-away'
+    ? 'Take Away · Parcel'
+    : activeOrder.tableName && activeOrder.tableName !== 'Dine In'
+    ? `Dine In · ${activeOrder.tableName}`
+    : 'Dine In';
+  const miniHeaderTag = activeOrder.miniBillHeaderTag ? String(activeOrder.miniBillHeaderTag) : '';
+  const paidBefore = Number(activeOrder.paidBefore || 0);
+  const hasExplicitPayNow = typeof activeOrder.payNow === 'number';
+  const payNowAmt = hasExplicitPayNow ? Number(activeOrder.payNow) : Number(activeOrder.total || 0);
+  const balanceDueAmt = Number(activeOrder.balanceDue || 0);
+  const isPaidOrder = activeOrder.isPaid === true;
   const curr = storeSettings?.currencySymbol || '₹';
   const storeName = storeSettings?.storeName || 'Broasted Kozhi';
   const addressLines = String(storeSettings?.address || '')
@@ -211,10 +223,10 @@ export function buildThermalReceiptHtml({
     })
     .join('');
 
-  const miniItemsRowsHtml = items
+  const miniItemsRowsHtml = miniItems
     .map((it, idx) => {
       const qty = Number(it.qty || 0);
-      const isLast = idx === items.length - 1;
+      const isLast = idx === miniItems.length - 1;
       return `
         <tr>
           <td style="padding: 1.1mm 1mm 1.1mm 0; border-bottom: ${
@@ -747,6 +759,32 @@ export function buildThermalReceiptHtml({
           <td style="text-align: left;">Total</td>
           <td style="text-align: right;" class="tabular">${escapeHtml(curr)}${Number(activeOrder.total || 0).toFixed(2)}</td>
         </tr>
+        ${
+          paidBefore > 0
+            ? `<tr>
+                 <td style="text-align: left; font-size: 11px; font-weight: 800; padding-top: 1mm;">Paid before</td>
+                 <td style="text-align: right; font-size: 11px; font-weight: 900; padding-top: 1mm;" class="tabular">${escapeHtml(curr)}${paidBefore.toFixed(2)}</td>
+               </tr>`
+            : ''
+        }
+        ${
+          hasExplicitPayNow
+            ? `<tr>
+                 <td style="text-align: left; font-size: 12.5px; font-weight: 900; padding-top: 0.8mm;">${
+                   isPaidOrder && paidBefore <= 0 ? 'PAID' : 'Pay now'
+                 }</td>
+                 <td style="text-align: right; font-size: 12.5px; font-weight: 900; padding-top: 0.8mm;" class="tabular">${escapeHtml(curr)}${payNowAmt.toFixed(2)}</td>
+               </tr>`
+            : ''
+        }
+        ${
+          balanceDueAmt > 0 || (hasExplicitPayNow && paidBefore > 0)
+            ? `<tr>
+                 <td style="text-align: left; font-size: 11px; font-weight: 800; padding-top: 0.6mm;">Balance</td>
+                 <td style="text-align: right; font-size: 11px; font-weight: 900; padding-top: 0.6mm;" class="tabular">${escapeHtml(curr)}${balanceDueAmt.toFixed(2)}</td>
+               </tr>`
+            : ''
+        }
       </table>
     </div>
 
@@ -767,11 +805,11 @@ export function buildThermalReceiptHtml({
         <td style="text-align: right; vertical-align: middle; padding-bottom: 1.4mm;">
           <div style="margin-bottom: 0.5mm;">
             <span style="display: inline-block; border: 1.3px solid #000000; border-radius: 1.2mm; padding: 0.3mm 1.5mm; font-size: 8px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #000000; white-space: nowrap;">${escapeHtml(
-              orderModeText
-            )}</span>
+              activeOrder.orderType === 'take-away' ? 'Take Away' : 'Dine In'
+            )}${miniHeaderTag ? ` · ${escapeHtml(miniHeaderTag)}` : ''}</span>
           </div>
           <div style="font-size: 11px; font-weight: 900; color: #000000; line-height: 1.15;">${escapeHtml(
-            activeOrder.customerName || 'Walk-in Customer'
+            activeOrder.customerName || 'Dine-In Guest'
           )}</div>
           ${
             activeOrder.customerPhone
@@ -795,7 +833,7 @@ export function buildThermalReceiptHtml({
 
     <div style="border-top: 1.2px dashed #000000; padding-top: 1.2mm; margin-top: 0.3mm; text-align: right;">
       <span style="font-size: 9.5px; font-weight: 900; letter-spacing: 0.05em; text-transform: uppercase; vertical-align: middle; margin-right: 1.5mm; color: #000000;">TOTAL QTY</span>
-      <span class="mini-qty-box tabular" style="vertical-align: middle;">${totalQty}</span>
+      <span class="mini-qty-box tabular" style="vertical-align: middle;">${miniTotalQty}</span>
     </div>`;
 
   const bodyContentHtml =

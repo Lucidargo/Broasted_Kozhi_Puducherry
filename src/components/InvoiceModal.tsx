@@ -25,7 +25,17 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
   const [countdown, setCountdown] = useState(CLOSE_AFTER);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printDone, setPrintDone] = useState(false);
-  const [billView, setBillView] = useState<'customer' | 'mini'>('customer');
+  const printMode = order?.printMode || 'both';
+  const [billView, setBillView] = useState<'customer' | 'mini'>(() =>
+    order?.printMode === 'mini-only' ? 'mini' : 'customer'
+  );
+  const [prevOrderRef, setPrevOrderRef] = useState<Order | null>(order);
+
+  if (order !== prevOrderRef) {
+    setPrevOrderRef(order);
+    setBillView(order?.printMode === 'mini-only' ? 'mini' : 'customer');
+    setPrintDone(false);
+  }
 
   const countRef = useRef(CLOSE_AFTER);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -58,15 +68,27 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
   const dateStr = dateObj.toLocaleDateString('en-GB');
   const timeStr = dateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
   const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const miniItems =
+    Array.isArray(order.miniBillItems) && order.miniBillItems.length > 0
+      ? order.miniBillItems
+      : order.items || [];
+  const miniTotalQty = miniItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const paidBeforeAmt = Number(order.paidBefore || 0);
+  const hasExplicitPayNow = typeof order.payNow === 'number';
+  const payNowAmt = hasExplicitPayNow ? Number(order.payNow) : Number(order.total || 0);
+  const balanceDueAmt = Number(order.balanceDue || 0);
+  const isPaidOrder = order.isPaid === true;
+  const miniHeaderTag = order.miniBillHeaderTag ? String(order.miniBillHeaderTag) : '';
   const tokenNo = order.tokenNo ?? parseInvoiceNo(order.invoiceNo)?.seq ?? order.invoiceNo;
   const parcelAmt =
     order.orderType === 'take-away' ? Number(order.parcelCharge || 0) : 0;
-  const orderModeText =
-    order.orderType === 'take-away'
-      ? 'Take Away · Parcel'
-      : order.tableName
-      ? `Dine In · ${order.tableName}`
-      : 'Dine In';
+  const orderModeText = order.billTitle
+    ? String(order.billTitle)
+    : order.orderType === 'take-away'
+    ? 'Take Away · Parcel'
+    : order.tableName && order.tableName !== 'Dine In'
+    ? `Dine In · ${order.tableName}`
+    : 'Dine In';
 
   const addressLines = (storeSettings?.address || '')
     .split('\n')
@@ -83,42 +105,64 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
 
     if (window.electronAPI?.printSilent) {
       try {
-        const logoDataUrl = await getThermalLogoDataUrl(logo2);
         const deviceName = storeSettings?.selectedPrinter || undefined;
 
-        const customerHtml = buildThermalReceiptHtml({
-          order,
-          storeSettings,
-          logoDataUrl,
-          section: 'customer',
-        });
-        const customerResult = await window.electronAPI.printSilent({
-          deviceName,
-          html: customerHtml,
-        });
-
-        if (customerResult?.success) {
-          // Wait briefly before sending the 2nd job so POS-80 cuts Customer Bill cleanly first
-          await new Promise((res) => setTimeout(res, 250));
+        if (printMode === 'mini-only') {
           const miniHtml = buildThermalReceiptHtml({
             order,
             storeSettings,
             logoDataUrl: '',
             section: 'mini',
           });
-          await window.electronAPI.printSilent({
+          const miniRes = await window.electronAPI.printSilent({
             deviceName,
             html: miniHtml,
           });
+          if (miniRes?.success) {
+            setIsPrinting(false);
+            setPrintDone(true);
+            setTimeout(() => {
+              triggerClose();
+            }, 1800);
+            return;
+          }
+        } else {
+          const logoDataUrl = await getThermalLogoDataUrl(logo2);
+          const customerHtml = buildThermalReceiptHtml({
+            order,
+            storeSettings,
+            logoDataUrl,
+            section: 'customer',
+          });
+          const customerResult = await window.electronAPI.printSilent({
+            deviceName,
+            html: customerHtml,
+          });
 
-          setIsPrinting(false);
-          setPrintDone(true);
-          setTimeout(() => {
-            triggerClose();
-          }, 1800);
-          return;
+          if (customerResult?.success) {
+            if (printMode === 'both') {
+              await new Promise((res) => setTimeout(res, 250));
+              const miniHtml = buildThermalReceiptHtml({
+                order,
+                storeSettings,
+                logoDataUrl: '',
+                section: 'mini',
+              });
+              await window.electronAPI.printSilent({
+                deviceName,
+                html: miniHtml,
+              });
+            }
+
+            setIsPrinting(false);
+            setPrintDone(true);
+            setTimeout(() => {
+              triggerClose();
+            }, 1800);
+            return;
+          }
+          console.warn('Direct print failed, using print dialog:', customerResult?.failureReason);
         }
-        console.warn('Direct print failed, using print dialog:', customerResult?.failureReason);
       } catch (err) {
         console.error('Direct print exception:', err);
       }
@@ -174,31 +218,37 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
           className="flex items-center justify-between gap-2 px-4 py-3 border-b border-bk-gold/30 bg-white shrink-0 print:hidden"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <h3 className="font-extrabold text-bk-red text-sm sm:text-base truncate">Invoice Preview</h3>
-            <div className="inline-flex rounded-full bg-rose-50 border border-rose-200 p-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setBillView('customer')}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
-                  billView === 'customer'
-                    ? 'bg-[#DC0914] text-white shadow-2xs'
-                    : 'text-gray-600 hover:text-[#DC0914]'
-                }`}
-              >
-                Customer Bill
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillView('mini')}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
-                  billView === 'mini'
-                    ? 'bg-[#DC0914] text-white shadow-2xs'
-                    : 'text-gray-600 hover:text-[#DC0914]'
-                }`}
-              >
-                Mini Bill
-              </button>
-            </div>
+            <h3 className="font-extrabold text-bk-red text-sm sm:text-base truncate">
+              {printMode === 'mini-only'
+                ? 'Mini Bill Preview'
+                : order.billTitle || (printMode === 'customer-only' ? 'Customer Bill Preview' : 'Invoice Preview')}
+            </h3>
+            {printMode === 'both' && (
+              <div className="inline-flex rounded-full bg-rose-50 border border-rose-200 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setBillView('customer')}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
+                    billView === 'customer'
+                      ? 'bg-[#DC0914] text-white shadow-2xs'
+                      : 'text-gray-600 hover:text-[#DC0914]'
+                  }`}
+                >
+                  {order.billTitle ? 'Extra Bill' : 'Customer Bill'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillView('mini')}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition cursor-pointer ${
+                    billView === 'mini'
+                      ? 'bg-[#DC0914] text-white shadow-2xs'
+                      : 'text-gray-600 hover:text-[#DC0914]'
+                  }`}
+                >
+                  Mini Bill
+                </button>
+              </div>
+            )}
           </div>
           <button
             onClick={triggerClose}
@@ -210,7 +260,13 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
         </div>
 
         <div id="invoice-modal-body" className="flex-1 overflow-y-auto bg-white">
-          <div id="invoice-print-area" className={`p-6 text-black ${billView === 'customer' ? 'block' : 'hidden print:block'}`}>
+          {printMode !== 'mini-only' && (
+          <div
+            id="invoice-print-area"
+            className={`p-6 text-black ${
+              billView === 'customer' ? 'block' : 'hidden print:block'
+            }`}
+          >
             <div className="flex flex-col items-center text-center mb-3">
               <div className="flex justify-center w-full text-center mb-2">
                 <img src={logo2} alt={storeSettings?.storeName || 'Broasted Kozhi'} className="h-12 w-auto object-contain mx-auto" />
@@ -381,9 +437,29 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               )}
             </div>
 
-            <div className="invoice-total-row flex justify-between items-baseline text-lg font-black text-black mt-2.5 py-2 border-t-[1.5px] border-b-[1.5px] border-black">
-              <span>Total</span>
-              <span className="tabular-nums">{curr}{order.total.toFixed(2)}</span>
+            <div className="invoice-total-row mt-2.5 py-2 border-t-[1.5px] border-b-[1.5px] border-black space-y-1 text-black">
+              <div className="flex justify-between items-baseline text-lg font-black">
+                <span>Total</span>
+                <span className="tabular-nums">{curr}{order.total.toFixed(2)}</span>
+              </div>
+              {paidBeforeAmt > 0 && (
+                <div className="flex justify-between items-center text-xs font-extrabold">
+                  <span>Paid before</span>
+                  <span className="tabular-nums">{curr}{paidBeforeAmt.toFixed(2)}</span>
+                </div>
+              )}
+              {hasExplicitPayNow && (
+                <div className="flex justify-between items-center text-sm font-black">
+                  <span>{isPaidOrder && paidBeforeAmt <= 0 ? 'PAID' : 'Pay now'}</span>
+                  <span className="tabular-nums">{curr}{payNowAmt.toFixed(2)}</span>
+                </div>
+              )}
+              {(balanceDueAmt > 0 || (hasExplicitPayNow && paidBeforeAmt > 0)) && (
+                <div className="flex justify-between items-center text-xs font-extrabold">
+                  <span>Balance</span>
+                  <span className="tabular-nums">{curr}{balanceDueAmt.toFixed(2)}</span>
+                </div>
+              )}
             </div>
 
             <p className="text-center text-xs font-black text-black mt-3">Terms &amp; Conditions</p>
@@ -391,11 +467,17 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               {storeSettings?.footerNote || 'Thank you for doing business with us.'}
             </p>
           </div>
+          )}
 
+          {printMode !== 'customer-only' && (
           <div
             id="mini-bill-print-area"
-            className={`px-3 py-2.5 print:pt-1.5 print:pl-1.5 print:pr-1 print:pb-1 print:w-full text-black print:break-before-page ${
-              billView === 'mini' ? 'block' : 'hidden print:block'
+            className={`px-3 py-2.5 print:pt-1.5 print:pl-1.5 print:pr-1 print:pb-1 print:w-full text-black ${
+              printMode === 'both' ? 'print:break-before-page' : ''
+            } ${
+              printMode === 'mini-only' || billView === 'mini'
+                ? 'block'
+                : 'hidden print:block'
             }`}
           >
             {/* Header Row: Left Rounded Token Box + Right Customer/Phone/DateTime */}
@@ -412,11 +494,12 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               <div className="text-right min-w-0 flex-1 space-y-0.5">
                 <div className="flex justify-end">
                   <span className="inline-block border border-black rounded px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wide text-black whitespace-nowrap leading-none">
-                    {orderModeText}
+                    {order.orderType === 'take-away' ? 'Take Away' : 'Dine In'}
+                    {miniHeaderTag ? ` · ${miniHeaderTag}` : ''}
                   </span>
                 </div>
                 <p className="text-[12px] font-black text-black leading-tight truncate pt-0.5">
-                  {order.customerName || 'Walk-in Customer'}
+                  {order.customerName || 'Dine-In Guest'}
                 </p>
                 {order.customerPhone && (
                   <p className="text-[11px] font-extrabold text-black leading-tight tabular-nums">
@@ -431,7 +514,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
 
             {/* Items Rows: Item (Variant) ---> [Qty Box] */}
             <div className="divide-y divide-dashed divide-black text-black">
-              {(order.items || []).map((item, idx) => (
+              {miniItems.map((item, idx) => (
                 <div
                   key={item.key || idx}
                   className="py-1.5 flex items-center justify-between gap-2"
@@ -479,10 +562,11 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
                 TOTAL QTY
               </span>
               <span className="inline-flex items-center justify-center border-[1.5px] border-black rounded-[5px] min-w-[26px] h-[20px] px-1.5 text-[11px] font-black text-black bg-white tabular-nums">
-                {totalQty}
+                {miniTotalQty}
               </span>
             </div>
           </div>
+          )}
         </div>
 
         <div
@@ -551,7 +635,15 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
             ) : (
               <>
                 <Printer size={18} className={isPrinting ? 'animate-printerBounce' : ''} />
-                {isPrinting ? 'Printing…' : 'Print (Bill + Mini)'}
+                {isPrinting
+                  ? 'Printing…'
+                  : printMode === 'mini-only'
+                  ? 'Print Mini Bill'
+                  : printMode === 'customer-only'
+                  ? 'Print Customer Bill'
+                  : order.billTitle
+                  ? 'Print (Extra Bill + Mini)'
+                  : 'Print (Bill + Mini)'}
               </>
             )}
           </button>

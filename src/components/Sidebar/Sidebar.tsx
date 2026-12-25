@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -10,8 +10,9 @@ import {
   Users,
   SlidersHorizontal,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Flame,
   Drumstick,
   Bird,
@@ -25,16 +26,24 @@ import {
   Cookie,
   LogOut,
   X,
-  LayoutGrid,
-  Armchair,
-  Package,
   Clock,
   Plus,
+  Ticket,
+  Package,
+  CheckCircle2,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
 import logo2 from '../../assets/Logo/Logo_2.png';
-import type { TableOrderSection, ViewId } from '../../types/billing';
+import chickenMascot from '../../../chicken bird image.png';
+import ExpressiveShapeBadge from './ExpressiveShapeBadge';
+import { getDailyExpressiveShape } from '../../utils/expressiveShape';
+import {
+  getHeldBillPaidAmount,
+  getHeldBillSentItems,
+} from '../../utils/tokenOrderUtils';
+import { calculateDiscount, roundCurrency } from '../../utils/paymentUtils';
+import type { TokenFilterMode, ViewId } from '../../types/billing';
 
 const CATEGORY_ICONS: Record<string, ReactNode> = {
   'bk-starters': <Flame size={14} className="shrink-0" />,
@@ -61,9 +70,9 @@ interface SidebarProps {
   setActiveView: (view: ViewId) => void;
   activeCategory: string;
   setActiveCategory: (catId: string) => void;
-  activeTableSection?: TableOrderSection;
-  setActiveTableSection?: (section: TableOrderSection) => void;
-  onOpenInNewTab?: (view: ViewId, tableSection?: TableOrderSection) => void;
+  activeTokenFilter?: TokenFilterMode;
+  setActiveTokenFilter?: (filter: TokenFilterMode) => void;
+  onOpenInNewTab?: (view: ViewId) => void;
   onLogout?: () => void;
 }
 
@@ -81,96 +90,27 @@ export default function Sidebar({
   setActiveView,
   activeCategory,
   setActiveCategory,
-  activeTableSection = 'dine-in',
-  setActiveTableSection,
+  activeTokenFilter = 'all',
+  setActiveTokenFilter,
   onOpenInNewTab,
   onLogout,
 }: SidebarProps) {
-  const { categories, currentUser, tables, heldBills, parcelConfig, zoomLevel } = useBilling();
+  const { categories, currentUser, heldBills, parcelConfig } = useBilling();
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
-  const [tableDropdownExpanded, setTableDropdownExpanded] = useState(true);
+  const [tokenDropdownExpanded, setTokenDropdownExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [showConfirmLogout, setShowConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const navListRef = useRef<HTMLDivElement | null>(null);
+  const [dayTick, setDayTick] = useState(() => Date.now());
   const navItemRefs = useRef<Partial<Record<ViewId, HTMLDivElement | null>>>({});
   const subCatScrollRef = useRef<HTMLDivElement | null>(null);
-  const [indicator, setIndicator] = useState({ top: 0, height: 0, visible: false });
-  const [catIndicator, setCatIndicator] = useState({ top: 0, left: 0, width: 0, height: 0, visible: false });
-
-  const syncIndicator = useCallback(() => {
-    const container = navListRef.current;
-    const activeEl = navItemRefs.current[activeView];
-    if (!container || !activeEl) {
-      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
-      return;
-    }
-
-    let top = 0;
-    let el: HTMLElement | null = activeEl;
-    while (el && el !== container) {
-      top += el.offsetTop;
-      el = el.offsetParent as HTMLElement | null;
-    }
-    const height = activeEl.offsetHeight;
-
-    setIndicator((prev) => {
-      if (
-        prev.visible &&
-        Math.abs(prev.top - top) < 0.5 &&
-        Math.abs(prev.height - height) < 0.5
-      ) {
-        return prev;
-      }
-      return { top, height, visible: true };
-    });
-  }, [activeView]);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(syncIndicator);
-    const timer = setTimeout(syncIndicator, 220);
+    const timer = setInterval(() => setDayTick(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
-    const container = navListRef.current;
-    let observer: ResizeObserver | null = null;
-    if (container && typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        requestAnimationFrame(syncIndicator);
-      });
-      observer.observe(container);
-    }
-
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(timer);
-      if (observer) observer.disconnect();
-    };
-  }, [activeView, collapsed, categoriesExpanded, tableDropdownExpanded, isMobile, zoomLevel, syncIndicator]);
-
-  const syncCatIndicator = useCallback(() => {
-    if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
-    const container = subCatScrollRef.current;
-    if (!container) return;
-    const activeBtn = container.querySelector<HTMLElement>(`[data-sidebar-cat="${activeCategory}"]`);
-    if (!activeBtn) return;
-
-    const top = activeBtn.offsetTop;
-    const left = activeBtn.offsetLeft;
-    const width = activeBtn.offsetWidth;
-    const height = activeBtn.offsetHeight;
-
-    setCatIndicator((prev) => {
-      if (
-        prev.visible &&
-        prev.top === top &&
-        prev.left === left &&
-        prev.width === width &&
-        prev.height === height
-      ) {
-        return prev;
-      }
-      return { top, left, width, height, visible: true };
-    });
-  }, [activeCategory, activeView, categoriesExpanded, collapsed]);
+  const dailyShape = getDailyExpressiveShape(new Date(dayTick));
 
   useEffect(() => {
     if (activeView !== 'billing' || !categoriesExpanded || collapsed || !activeCategory) return;
@@ -178,9 +118,6 @@ export default function Sidebar({
     if (!container) return;
     const activeBtn = container.querySelector<HTMLElement>(`[data-sidebar-cat="${activeCategory}"]`);
     if (!activeBtn) return;
-
-    const raf = requestAnimationFrame(syncCatIndicator);
-    const timer = setTimeout(syncCatIndicator, 180);
 
     const targetTop =
       activeBtn.offsetTop + activeBtn.offsetHeight / 2 - container.clientHeight / 2;
@@ -188,21 +125,7 @@ export default function Sidebar({
       top: Math.max(0, targetTop),
       behavior: 'smooth',
     });
-
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        requestAnimationFrame(syncCatIndicator);
-      });
-      observer.observe(container);
-    }
-
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(timer);
-      if (observer) observer.disconnect();
-    };
-  }, [activeCategory, activeView, categoriesExpanded, collapsed, syncCatIndicator]);
+  }, [activeCategory, activeView, categoriesExpanded, collapsed]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -225,7 +148,7 @@ export default function Sidebar({
   const NAV_ITEMS: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard (Analytics)', icon: TrendingUp },
     { id: 'billing', label: 'Billing & POS', icon: Store, hasSub: true },
-    { id: 'table-orders', label: 'Table & Order Management', icon: LayoutGrid, hasSub: true },
+    { id: 'tokenization', label: 'Tokenization', icon: Ticket, hasSub: true },
     { id: 'orders', label: 'Live Orders', icon: ShoppingBag },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'menu', label: 'Menu & Inventory', icon: UtensilsCrossed },
@@ -233,66 +156,76 @@ export default function Sidebar({
     { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
   ];
 
-  const TABLE_SUB_ITEMS: {
-    id: TableOrderSection;
+  const paidTokenCount = heldBills.filter((h) => getHeldBillPaidAmount(h) > 0).length;
+  const notPaidTokenCount = heldBills.filter((h) => {
+    const sent = getHeldBillSentItems(h);
+    const sub = roundCurrency(sent.reduce((s, it) => s + it.unitPrice * it.qty, 0));
+    const net = calculateDiscount(sub, h.discount).netTotal;
+    const paid = getHeldBillPaidAmount(h);
+    return paid <= 0 || net - paid > 0.01;
+  }).length;
+
+  const TOKEN_SUB_ITEMS: {
+    id: TokenFilterMode;
     label: string;
     icon: LucideIcon;
     badge?: string;
     badgeHighlight?: boolean;
   }[] = [
-    {
-      id: 'dine-in',
-      label: 'Dine in',
-      icon: Armchair,
-      badge: heldBills.length > 0 ? `${heldBills.length} live` : `${tables.length}`,
-      badgeHighlight: heldBills.length > 0,
-    },
-    {
-      id: 'takeaway-parcel',
-      label: 'Takeaway Parcel',
-      icon: Package,
-      badge: parcelConfig.enabled
-        ? `₹${parcelConfig.singleItemCharge}/${parcelConfig.multiItemCharge}`
-        : 'Off',
-    },
-    {
-      id: 'table-management',
-      label: 'Table Management',
-      icon: LayoutGrid,
-      badge: `${tables.length}`,
-    },
-    {
-      id: 'active-orders',
-      label: 'Active Orders',
-      icon: Clock,
-      badge: heldBills.length > 0 ? `${heldBills.length}` : undefined,
-      badgeHighlight: heldBills.length > 0,
-    },
-  ];
+      {
+        id: 'all',
+        label: 'Dine In',
+        icon: UtensilsCrossed,
+        badge: heldBills.length > 0 ? `${heldBills.length} open` : '0',
+        badgeHighlight: heldBills.length > 0,
+      },
+      {
+        id: 'paid',
+        label: 'Paid / Part Paid',
+        icon: CheckCircle2,
+        badge: paidTokenCount > 0 ? `${paidTokenCount}` : undefined,
+        badgeHighlight: paidTokenCount > 0,
+      },
+      {
+        id: 'not-paid',
+        label: 'Due / Unpaid',
+        icon: Clock,
+        badge: notPaidTokenCount > 0 ? `${notPaidTokenCount}` : undefined,
+        badgeHighlight: notPaidTokenCount > 0,
+      },
+      {
+        id: 'parcel',
+        label: 'Takeaway Parcel',
+        icon: Package,
+        badge: parcelConfig.enabled
+          ? `₹${parcelConfig.singleItemCharge}/${parcelConfig.multiItemCharge}`
+          : 'Off',
+      },
+    ];
 
   const handleNavClick = (id: ViewId) => {
-    if (id === 'table-orders' && activeView === 'table-orders') {
-      setTableDropdownExpanded((v) => !v);
+    if (id === 'tokenization' && activeView === 'tokenization') {
+      setTokenDropdownExpanded((v) => !v);
     } else {
       setActiveView(id);
       if (id === 'billing') {
         setCategoriesExpanded(true);
       }
-      setTableDropdownExpanded(id === 'table-orders');
+      setTokenDropdownExpanded(id === 'tokenization');
     }
     const itemEl = navItemRefs.current[id];
     if (itemEl) {
       itemEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    if (id !== 'table-orders' && (isMobile || window.innerWidth < 768)) {
+    if (id !== 'tokenization' && (isMobile || window.innerWidth < 768)) {
       onToggle?.();
     }
   };
 
-  const handleTableSectionClick = (section: TableOrderSection) => {
-    setActiveTableSection?.(section);
-    setActiveView('table-orders');
-    setTableDropdownExpanded(true);
+  const handleTokenFilterClick = (filter: TokenFilterMode) => {
+    setActiveTokenFilter?.(filter);
+    setActiveView('tokenization');
+    setTokenDropdownExpanded(true);
     if (isMobile || window.innerWidth < 768) {
       onToggle?.();
     }
@@ -307,367 +240,625 @@ export default function Sidebar({
 
   const liveCategories = categories && categories.length > 0 ? categories : [];
   const showTextLabels = isMobile ? !collapsed : !collapsed;
+  const sidebarSpring = { type: 'spring' as const, stiffness: 310, damping: 32, mass: 0.85 };
 
   return (
     <>
-      {isMobile && !collapsed && (
-        <div
-          onClick={onToggle}
-          className="fixed inset-0 bg-black/60 backdrop-blur-md z-40 animate-fadeSlideUp cursor-pointer"
-          title="Click to close sidebar"
-        />
-      )}
+      <AnimatePresence>
+        {isMobile && !collapsed && (
+          <motion.div
+            key="mobile-sidebar-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+            onClick={onToggle}
+            className="fixed inset-0 bg-black/60 backdrop-blur-md z-40 cursor-pointer"
+            title="Click to close sidebar"
+          />
+        )}
+      </AnimatePresence>
 
-      <aside
-        className={`h-screen bg-[#181818] text-[#e8e8e8] flex flex-col transition-all duration-300 select-none border-r border-[#262626] z-50 ${
-          isMobile
-            ? `fixed inset-y-0 left-0 w-[260px] shadow-2xl ${
-                collapsed ? '-translate-x-full pointer-events-none' : 'translate-x-0'
-              }`
-            : `relative shrink-0 ${collapsed ? 'w-[72px]' : 'w-[260px]'}`
-        }`}
-      >
-        <div className="h-16 border-b border-[#262626] bg-[#141414] shrink-0 px-3 flex items-center justify-between">
-          {!collapsed ? (
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center gap-3 overflow-hidden">
-                <img
-                  src={logo2}
-                  alt="BK Logo"
-                  className="h-10 w-auto object-contain rounded-md shrink-0"
-                />
-                <div className="flex flex-col">
-                  <span className="font-extrabold text-white tracking-wide text-sm leading-tight whitespace-nowrap">
-                    Broasted Kozhi
-                  </span>
-                  <span className="text-[10px] text-bk-gold font-medium tracking-wider uppercase whitespace-nowrap">
-                    POS &amp; Admin
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onToggle}
-                className="hidden md:flex p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-[#262626] transition-all duration-200 shrink-0"
-                title="Minimize Sidebar"
-              >
-                <ChevronLeft size={22} />
-              </button>
-            </div>
-          ) : (
-            <div className="w-full h-full p-1.5 flex items-center justify-center">
-              <button
-                type="button"
-                onClick={onToggle}
-                className="w-full h-full flex items-center justify-center relative group transition-all duration-300"
-                title="Expand Sidebar"
-              >
-                <img
-                  src={logo2}
-                  alt="BK Logo"
-                  className="h-10 w-auto object-contain rounded-md transition-all duration-300 group-hover:scale-0 group-hover:opacity-0"
-                />
-                <div className="absolute inset-0 flex items-center justify-center opacity-0 scale-50 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300">
-                  <div className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center group-hover:scale-105 transition-transform duration-200">
-                    <ChevronRight size={20} className="stroke-[3] text-black ml-0.5" />
-                  </div>
-                </div>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div ref={navListRef} className="relative flex-1 overflow-y-auto py-3 space-y-0.5 min-h-0">
-          {indicator.visible && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 bg-[#242424] border-l-[4px] border-bk-red z-0"
-              style={{
-                height: `${indicator.height}px`,
-                transform: `translate3d(0, ${indicator.top}px, 0)`,
-                transition:
-                  'transform 300ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
+      <div className={isMobile ? '' : 'h-screen py-1 pl-1 pr-0 shrink-0'}>
+        <motion.aside
+          initial={false}
+          animate={
+            isMobile
+              ? { x: collapsed ? '-110%' : 0 }
+              : { width: collapsed ? 74 : 278 }
+          }
+          transition={sidebarSpring}
+          className={`sidebar-shell relative bg-white text-[#2A1B1B] flex flex-col select-none border border-rose-200/90 shadow-[0_10px_28px_rgba(220,9,20,0.09)] z-50 overflow-hidden ${isMobile
+              ? `fixed inset-y-2 left-2 w-[274px] rounded-[4px] shadow-2xl ${collapsed ? 'pointer-events-none' : ''}`
+              : 'relative h-full rounded-[4px]'
+            }`}
+        >
+          {/* Decorative top & bottom crimson gradient waves + chicken mascot light shadows */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 260 155"
+            preserveAspectRatio="none"
+            className="pointer-events-none select-none absolute top-0 left-0 w-full h-36 z-0"
+          >
+            <defs>
+              <linearGradient id="bkSidebarTopGradMain" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#B80612" />
+                <stop offset="55%" stopColor="#E41522" />
+                <stop offset="100%" stopColor="#FF5B66" stopOpacity="0.2" />
+              </linearGradient>
+              <linearGradient id="bkSidebarBottomGradMain" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#B80612" />
+                <stop offset="60%" stopColor="#E41522" />
+                <stop offset="100%" stopColor="#FF4B57" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0,0 L165,0 C130,42 74,78 0,118 Z"
+              fill="#FECDD3"
+              fillOpacity="0.45"
             />
-          )}
+            <path
+              d="M0,0 L132,0 C98,46 54,74 0,104 Z"
+              fill="url(#bkSidebarTopGradMain)"
+            />
+          </svg>
 
-          {NAV_ITEMS.map((item) => {
-            const IconComponent = item.icon;
-            const isActive = activeView === item.id;
-            const showSub = showTextLabels && item.id === 'billing' && isActive && categoriesExpanded;
-            const showTableSub =
-              showTextLabels && item.id === 'table-orders' && isActive && tableDropdownExpanded;
+          <AnimatePresence initial={false}>
+            {showTextLabels && (
+              <motion.img
+                key="sidebar-mascot-left-watermark"
+                src={chickenMascot}
+                alt=""
+                aria-hidden="true"
+                initial={{ opacity: 0, x: -18, scale: 0.94 }}
+                animate={{ opacity: 0.17, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -18, scale: 0.94 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none select-none absolute bottom-[78px] -left-3 w-52 h-52 object-contain -rotate-2 z-0"
+              />
+            )}
+          </AnimatePresence>
 
-            return (
-              <div key={item.id} className="relative z-10">
-                <div
-                  ref={(el) => {
-                    navItemRefs.current[item.id] = el;
-                  }}
-                  className={`group w-full flex items-center transition-colors duration-200 border-l-[4px] border-transparent ${
-                    isActive
-                      ? 'text-white font-semibold'
-                      : 'text-[#b8b8b8] hover:text-white hover:bg-[#202020]'
-                  }`}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 260 130"
+            preserveAspectRatio="none"
+            className="pointer-events-none select-none absolute bottom-0 left-0 w-full h-32 z-0"
+          >
+            <path
+              d="M0,45 C75,98 165,92 260,28 L260,130 L0,130 Z"
+              fill="#FECDD3"
+              fillOpacity="0.55"
+            />
+            <path
+              d="M0,74 C78,116 172,102 260,52 L260,130 L0,130 Z"
+              fill="url(#bkSidebarBottomGradMain)"
+              fillOpacity="0.92"
+            />
+          </svg>
+
+          <motion.div
+            layout
+            transition={sidebarSpring}
+            className="relative z-10 border-b border-rose-100/80 shrink-0 px-3 py-3 flex items-center justify-between overflow-hidden"
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              {!collapsed ? (
+                <motion.div
+                  key="sidebar-header-expanded"
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-start justify-between w-full gap-2"
+                >
+                  <div className="flex flex-col items-start gap-1.5 pl-1">
+                    <div className="w-13 h-13 rounded-full bg-gradient-to-br from-[#FF3B47] via-[#E41522] to-[#B00610] p-1 shadow-[0_8px_18px_rgba(220,9,20,0.32)] ring-2 ring-white flex items-center justify-center overflow-hidden">
+                      <img
+                        src={logo2}
+                        alt="BK Logo"
+                        className="w-full h-full object-contain rounded-full"
+                      />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-black text-[#1B1717] tracking-tight text-sm leading-tight whitespace-nowrap">
+                        Broasted Kozhi
+                      </span>
+                      <span className="text-[9.5px] text-[#DC0914] font-extrabold tracking-widest uppercase whitespace-nowrap">
+                        POS &amp; ADMIN
+                      </span>
+                      <span className="w-7 h-[2px] rounded-full bg-gradient-to-r from-[#E41522] to-transparent mt-1" />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggle}
+                    className="hidden md:flex w-7 h-7 rounded-full bg-gradient-to-br from-[#FF3B47] to-[#C80815] hover:brightness-110 text-white shadow-[0_4px_12px_rgba(220,9,20,0.32)] ring-2 ring-white/90 items-center justify-center transition-all duration-200 active:scale-90 shrink-0 cursor-pointer"
+                    title="Minimize Sidebar"
+                  >
+                    <ChevronsLeft size={15} strokeWidth={2.8} />
+                  </button>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="sidebar-header-collapsed"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="w-full py-0.5 flex items-center justify-center"
                 >
                   <button
                     type="button"
-                    onClick={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && onOpenInNewTab) {
-                        onOpenInNewTab(item.id);
-                        return;
-                      }
-                      handleNavClick(item.id);
-                    }}
-                    onAuxClick={(e) => {
-                      if (e.button === 1 && onOpenInNewTab) {
-                        e.preventDefault();
-                        onOpenInNewTab(item.id);
-                      }
-                    }}
-                    title={item.label}
-                    className={`relative flex-1 min-w-0 flex items-center gap-3 py-3 text-sm font-medium text-left cursor-pointer ${
-                      !showTextLabels ? 'justify-center px-0' : 'px-4'
-                    }`}
+                    onClick={onToggle}
+                    className="w-11 h-11 rounded-full bg-gradient-to-br from-[#FF3B47] to-[#B00610] p-1 flex items-center justify-center relative group shadow-[0_6px_14px_rgba(220,9,20,0.28)] ring-2 ring-white transition-all duration-300 cursor-pointer"
+                    title="Expand Sidebar"
                   >
-                    <IconComponent
-                      size={20}
-                      className={`shrink-0 transition-colors duration-200 ${
-                        isActive ? 'text-bk-gold' : 'text-gray-400'
-                      }`}
+                    <img
+                      src={logo2}
+                      alt="BK Logo"
+                      className="w-full h-full object-contain rounded-full transition-all duration-300 group-hover:scale-0 group-hover:opacity-0"
                     />
-
-                    {showTextLabels && (
-                      <span className="truncate flex-1 text-left">{item.label}</span>
-                    )}
-
-                    {!showTextLabels && item.id === 'table-orders' && heldBills.length > 0 && (
-                      <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                    )}
-
-                    {showTextLabels && item.id === 'table-orders' && heldBills.length > 0 && !tableDropdownExpanded && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-black">
-                        {heldBills.length}
-                      </span>
-                    )}
+                    <div className="absolute inset-0 flex items-center justify-center opacity-0 scale-50 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300">
+                      <ChevronsRight size={19} className="stroke-[2.8] text-white ml-0.5" />
+                    </div>
                   </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
 
-                  {showTextLabels && onOpenInNewTab && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenInNewTab(item.id);
-                      }}
-                      title={`Open ${item.label} in new tab`}
-                      aria-label={`Open ${item.label} in new tab`}
-                      className={`hidden group-hover:inline-flex p-1.5 rounded-md text-gray-400 hover:text-bk-gold hover:bg-[#2c2c2c] transition-all shrink-0 cursor-pointer ${
-                        !(item.hasSub && isActive) ? 'mr-2' : 'mr-0.5'
+          <div
+            className="sidebar-scroll-area relative z-10 flex-1 overflow-y-auto py-2.5 space-y-1 min-h-0 pr-0.5"
+          >
+            {NAV_ITEMS.map((item) => {
+              const IconComponent = item.icon;
+              const isActive = activeView === item.id;
+              const showSub = showTextLabels && item.id === 'billing' && isActive && categoriesExpanded;
+              const showTokenSub =
+                showTextLabels && item.id === 'tokenization' && isActive && tokenDropdownExpanded;
+
+              return (
+                <div key={item.id} className="relative px-2">
+                  <div
+                    ref={(el) => {
+                      navItemRefs.current[item.id] = el;
+                    }}
+                    className={`group relative w-full flex items-center rounded-xl transition-all duration-200 overflow-hidden ${isActive
+                        ? 'text-[#DC0914] font-extrabold'
+                        : 'text-[#3B2628] hover:text-[#DC0914] hover:bg-rose-50/75 font-semibold'
                       }`}
-                    >
-                      <Plus size={13} strokeWidth={2.5} />
-                    </button>
-                  )}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="sidebarMainActivePill"
+                        transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
+                        className="absolute inset-0 bg-gradient-to-r from-[#FFE6E9]/90 via-[#FFF2F3]/85 to-transparent rounded-xl z-0"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[4px] rounded-full bg-[#E11D2E] shadow-[0_2px_6px_rgba(225,29,46,0.22)]"
+                        />
+                      </motion.span>
+                    )}
 
-                  {showTextLabels && item.hasSub && isActive && (
                     <button
                       type="button"
                       onClick={(e) => {
-                        e.stopPropagation();
-                        if (item.id === 'billing') {
-                          setCategoriesExpanded((v) => !v);
-                        } else if (item.id === 'table-orders') {
-                          setTableDropdownExpanded((v) => !v);
+                        if ((e.ctrlKey || e.metaKey) && onOpenInNewTab) {
+                          onOpenInNewTab(item.id);
+                          return;
+                        }
+                        handleNavClick(item.id);
+                      }}
+                      onAuxClick={(e) => {
+                        if (e.button === 1 && onOpenInNewTab) {
+                          e.preventDefault();
+                          onOpenInNewTab(item.id);
                         }
                       }}
-                      className="p-2 mr-2 text-gray-400 hover:text-white shrink-0 cursor-pointer"
-                      title={
-                        item.id === 'billing'
-                          ? categoriesExpanded
-                            ? 'Collapse Categories'
-                            : 'Expand Categories'
-                          : tableDropdownExpanded
-                          ? 'Collapse Table & Order Options'
-                          : 'Expand Table & Order Options'
-                      }
+                      title={item.label}
+                      className={`relative z-10 flex-1 min-w-0 flex items-center py-2 text-[14px] text-left cursor-pointer transition-[padding] duration-300 ${!showTextLabels ? 'px-[14px]' : 'px-2.5'
+                        }`}
                     >
-                      <motion.span
-                        animate={{
-                          rotate:
-                            (item.id === 'billing' ? categoriesExpanded : tableDropdownExpanded)
-                              ? 180
-                              : 0,
-                        }}
-                        transition={{ duration: 0.2 }}
-                        className="inline-flex"
+                      <ExpressiveShapeBadge
+                        shape={dailyShape}
+                        active={isActive}
+                        rotateWhenActive
+                        size="md"
                       >
-                        <ChevronDown size={14} />
-                      </motion.span>
-                    </button>
-                  )}
-                </div>
+                        <IconComponent size={15} strokeWidth={2.3} />
+                      </ExpressiveShapeBadge>
 
-                <AnimatePresence initial={false}>
-                  {showTableSub && (
-                    <motion.div
-                      key="table-orders-submenu"
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                      className="overflow-hidden bg-[#111111]/85 border-y border-[#262626]"
-                    >
-                      <p className="text-[10px] uppercase font-bold text-bk-gold/80 tracking-widest pt-2 pb-1 px-4 ml-5">
-                        Floor &amp; Parcel Control
-                      </p>
-                      <div className="pl-9 pr-3 pb-2.5 space-y-0.5">
-                        {TABLE_SUB_ITEMS.map((sub) => {
-                          const SubIcon = sub.icon;
-                          const subActive =
-                            activeView === 'table-orders' && activeTableSection === sub.id;
-                          return (
-                            <button
-                              key={sub.id}
-                              type="button"
-                              onClick={(e) => {
-                                if ((e.ctrlKey || e.metaKey) && onOpenInNewTab) {
-                                  onOpenInNewTab('table-orders', sub.id);
-                                  return;
-                                }
-                                handleTableSectionClick(sub.id);
-                              }}
-                              onAuxClick={(e) => {
-                                if (e.button === 1 && onOpenInNewTab) {
-                                  e.preventDefault();
-                                  onOpenInNewTab('table-orders', sub.id);
-                                }
-                              }}
-                              className={`relative w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-200 cursor-pointer ${
-                                subActive
-                                  ? 'text-white font-bold'
-                                  : 'text-[#b2b2b2] hover:text-white hover:bg-[#242424]'
-                              }`}
-                            >
-                              {subActive && (
-                                <motion.span
-                                  layoutId="sidebarTableDropdownPill"
-                                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-bk-red to-[#b91520] shadow-md z-0"
-                                />
-                              )}
-                              <SubIcon
-                                size={14}
-                                className={`relative z-10 shrink-0 ${
-                                  subActive ? 'text-white' : 'text-bk-gold/85'
-                                }`}
-                              />
-                              <span className="relative z-10 truncate flex-1 text-left">
-                                {sub.label}
-                              </span>
-                              {sub.badge && (
-                                <span
-                                  className={`relative z-10 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
-                                    subActive
-                                      ? 'bg-white/20 text-white'
-                                      : sub.badgeHighlight
-                                      ? 'bg-amber-500/20 text-amber-300'
-                                      : 'bg-white/5 text-gray-400'
+                      <AnimatePresence initial={false}>
+                        {showTextLabels && (
+                          <motion.span
+                            key={`nav-label-${item.id}`}
+                            initial={{ opacity: 0, width: 0, x: -6 }}
+                            animate={{ opacity: 1, width: 'auto', x: 0 }}
+                            exit={{ opacity: 0, width: 0, x: -6 }}
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            className="ml-2.5 truncate flex-1 text-left whitespace-nowrap overflow-hidden"
+                          >
+                            {item.label}
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+
+                      {!showTextLabels && item.id === 'tokenization' && heldBills.length > 0 && (
+                        <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-[#DC0914] animate-pulse" />
+                      )}
+
+                      <AnimatePresence initial={false}>
+                        {showTextLabels && item.id === 'tokenization' && heldBills.length > 0 && !tokenDropdownExpanded && (
+                          <motion.span
+                            key="token-badge-count"
+                            initial={{ opacity: 0, scale: 0.8 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.8 }}
+                            transition={{ duration: 0.18 }}
+                            className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-[#DC0914] border border-rose-200 shrink-0"
+                          >
+                            {heldBills.length}
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </button>
+
+                    {showTextLabels && onOpenInNewTab && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenInNewTab(item.id);
+                        }}
+                        title={`Open ${item.label} in new tab`}
+                        aria-label={`Open ${item.label} in new tab`}
+                        className={`relative z-10 hidden group-hover:inline-flex p-1 rounded-lg text-rose-400 hover:text-[#DC0914] hover:bg-rose-100 transition-all shrink-0 cursor-pointer ${!(item.hasSub && isActive) ? 'mr-1.5' : 'mr-0.5'
+                          }`}
+                      >
+                        <Plus size={13} strokeWidth={2.6} />
+                      </button>
+                    )}
+
+                    {showTextLabels && item.hasSub && isActive && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (item.id === 'billing') {
+                            setCategoriesExpanded((v) => !v);
+                          } else if (item.id === 'tokenization') {
+                            setTokenDropdownExpanded((v) => !v);
+                          }
+                        }}
+                        className="relative z-10 mr-1.5 shrink-0 cursor-pointer"
+                        title={
+                          item.id === 'billing'
+                            ? categoriesExpanded
+                              ? 'Collapse Categories'
+                              : 'Expand Categories'
+                            : tokenDropdownExpanded
+                              ? 'Collapse Dine-In Tokens'
+                              : 'Expand Dine-In Tokens'
+                        }
+                      >
+                        <ExpressiveShapeBadge
+                          shape={dailyShape}
+                          active={false}
+                          rotateWhenActive={false}
+                          size="sm"
+                        >
+                          <motion.span
+                            animate={{
+                              rotate:
+                                (item.id === 'billing'
+                                  ? categoriesExpanded
+                                  : tokenDropdownExpanded)
+                                  ? 0
+                                  : -90,
+                            }}
+                            transition={{ duration: 0.2 }}
+                            className="inline-flex"
+                          >
+                            <ChevronDown size={13} strokeWidth={2.6} />
+                          </motion.span>
+                        </ExpressiveShapeBadge>
+                      </button>
+                    )}
+                  </div>
+
+                  <AnimatePresence initial={false}>
+                    {showTokenSub && (
+                      <motion.div
+                        key="tokenization-submenu"
+                        initial={{ height: 0, opacity: 0, y: -3 }}
+                        animate={{ height: 'auto', opacity: 1, y: 0 }}
+                        exit={{ height: 0, opacity: 0, y: -3 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden mt-1 rounded-xl bg-[#FFF8F9] border border-rose-200/75 p-1.5 shadow-[0_4px_14px_rgba(220,9,20,0.06)]"
+                      >
+                        {/* Compact Subheading in Crisp White Pill Box */}
+                        <div className="flex items-center justify-between px-1.5 pb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-rose-200/75 shadow-2xs text-[9px] font-black uppercase tracking-[0.12em] text-[#DC0914]">
+                            Dine-In Tokens
+                          </span>
+                        </div>
+
+                        {/* Static Left Rail + Animated Red Curved Elbow Only on Selected Item */}
+                        <div className="relative pl-5 space-y-0.5 pb-1">
+                          {TOKEN_SUB_ITEMS.map((sub, idx) => {
+                            const SubIcon = sub.icon;
+                            const subActive =
+                              activeView === 'tokenization' && activeTokenFilter === sub.id;
+                            const hasLineBelow = idx < TOKEN_SUB_ITEMS.length - 1;
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => handleTokenFilterClick(sub.id)}
+                                className={`group/sub relative w-full flex items-center gap-2 px-2 py-1 rounded-lg text-[12.5px] transition-all duration-200 cursor-pointer ${subActive
+                                    ? 'bg-[#FFF2F3] border border-rose-200 text-[#DC0914] font-extrabold shadow-2xs'
+                                    : 'border border-transparent text-[#4A3033] font-semibold hover:text-[#DC0914] hover:bg-rose-50/70'
                                   }`}
+                              >
+                                {/* Static Rail + Animated Curved Elbow Only When Selected */}
+                                <svg
+                                  aria-hidden="true"
+                                  viewBox="0 0 18 28"
+                                  className="pointer-events-none absolute -left-[15px] -top-[3px] w-[16px] h-[34px] overflow-visible"
                                 >
-                                  {sub.badge}
+                                  {hasLineBelow && (
+                                    <line
+                                      x1="2"
+                                      y1="0"
+                                      x2="2"
+                                      y2="28"
+                                      stroke="#E2D2D5"
+                                      strokeWidth="1.15"
+                                      strokeDasharray="3 2.5"
+                                    />
+                                  )}
+                                  <motion.path
+                                    d="M 2,0 Q 2,14 14,14"
+                                    fill="none"
+                                    stroke={subActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={subActive ? '1.65' : '1.2'}
+                                    strokeDasharray={subActive ? '3 2' : undefined}
+                                    animate={
+                                      subActive
+                                        ? { strokeDashoffset: [0, -10] }
+                                        : undefined
+                                    }
+                                    transition={
+                                      subActive
+                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
+                                        : undefined
+                                    }
+                                  />
+                                  <motion.path
+                                    d="M 10,10.5 L 14.5,14 L 10,17.5"
+                                    fill="none"
+                                    stroke={subActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={subActive ? '1.75' : '1.2'}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    animate={subActive ? { x: [0, 1.5, 0] } : undefined}
+                                    transition={
+                                      subActive
+                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
+                                        : undefined
+                                    }
+                                  />
+                                </svg>
+
+                                <ExpressiveShapeBadge
+                                  shape={dailyShape}
+                                  active={subActive}
+                                  rotateWhenActive
+                                  ringPulse={subActive}
+                                  size="xs"
+                                >
+                                  <SubIcon size={11.5} strokeWidth={2.4} />
+                                </ExpressiveShapeBadge>
+
+                                <span className="truncate flex-1 text-left">
+                                  {sub.label}
                                 </span>
-                              )}
-                            </button>
-                          );
-                        })}
+                                {sub.badge && (
+                                  <span
+                                    className={`text-[9px] font-black px-1.5 py-0.2 rounded-full shrink-0 ${subActive
+                                        ? 'bg-[#DC0914] text-white'
+                                        : sub.badgeHighlight
+                                          ? 'bg-rose-100 text-[#DC0914] border border-rose-200'
+                                          : 'text-gray-400 font-bold'
+                                      }`}
+                                  >
+                                    {sub.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <AnimatePresence initial={false}>
+                    {showSub && liveCategories.length > 0 && (
+                      <motion.div
+                        key="billing-categories-submenu"
+                        initial={{ height: 0, opacity: 0, y: -3 }}
+                        animate={{ height: 'auto', opacity: 1, y: 0 }}
+                        exit={{ height: 0, opacity: 0, y: -3 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden mt-1 rounded-xl bg-[#FFF8F9] border border-rose-200/75 p-1.5 shadow-[0_4px_14px_rgba(220,9,20,0.06)]"
+                      >
+                        {/* Compact Subheading in Crisp White Pill Box */}
+                        <div className="flex items-center justify-between px-1.5 pb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-rose-200/75 shadow-2xs text-[9px] font-black uppercase tracking-[0.12em] text-[#DC0914]">
+                            Menu Categories
+                          </span>
+                        </div>
+
+                        <div
+                          ref={subCatScrollRef}
+                          className="sidebar-scroll-area relative max-h-[175px] overflow-y-auto pl-5 space-y-0.5 scroll-smooth pr-0.5 pb-1"
+                        >
+                          {liveCategories.map((cat, idx) => {
+                            const catActive = activeCategory === cat.id;
+                            const hasLineBelow = idx < liveCategories.length - 1;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                data-sidebar-cat={cat.id}
+                                onClick={() => handleCategoryClick(cat.id)}
+                                className={`group/cat relative w-full flex items-center gap-2 px-2 py-1 rounded-lg text-[12.5px] transition-all duration-200 cursor-pointer ${catActive
+                                    ? 'bg-[#FFF2F3] border border-rose-200 text-[#DC0914] font-extrabold shadow-2xs'
+                                    : 'border border-transparent text-[#4A3033] font-semibold hover:text-[#DC0914] hover:bg-rose-50/70'
+                                  }`}
+                              >
+                                {/* Static Rail + Animated Curved Elbow Only When Selected */}
+                                <svg
+                                  aria-hidden="true"
+                                  viewBox="0 0 18 28"
+                                  className="pointer-events-none absolute -left-[15px] -top-[3px] w-[16px] h-[34px] overflow-visible"
+                                >
+                                  {hasLineBelow && (
+                                    <line
+                                      x1="2"
+                                      y1="0"
+                                      x2="2"
+                                      y2="28"
+                                      stroke="#E2D2D5"
+                                      strokeWidth="1.15"
+                                      strokeDasharray="3 2.5"
+                                    />
+                                  )}
+                                  <motion.path
+                                    d="M 2,0 Q 2,14 14,14"
+                                    fill="none"
+                                    stroke={catActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={catActive ? '1.65' : '1.2'}
+                                    strokeDasharray={catActive ? '3 2' : undefined}
+                                    animate={
+                                      catActive
+                                        ? { strokeDashoffset: [0, -10] }
+                                        : undefined
+                                    }
+                                    transition={
+                                      catActive
+                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
+                                        : undefined
+                                    }
+                                  />
+                                  <motion.path
+                                    d="M 10,10.5 L 14.5,14 L 10,17.5"
+                                    fill="none"
+                                    stroke={catActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={catActive ? '1.75' : '1.2'}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    animate={catActive ? { x: [0, 1.5, 0] } : undefined}
+                                    transition={
+                                      catActive
+                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
+                                        : undefined
+                                    }
+                                  />
+                                </svg>
+
+                                <ExpressiveShapeBadge
+                                  shape={dailyShape}
+                                  active={catActive}
+                                  rotateWhenActive
+                                  ringPulse={catActive}
+                                  size="xs"
+                                >
+                                  {CATEGORY_ICONS[cat.id] ?? <Drumstick size={11.5} className="shrink-0" />}
+                                </ExpressiveShapeBadge>
+                                <span className="truncate flex-1 text-left">{cat.name}</span>
+                                <span
+                                  className={`ml-auto text-[10px] font-bold shrink-0 px-1 ${catActive ? 'text-[#DC0914] font-black' : 'text-gray-400'
+                                    }`}
+                                >
+                                  {cat.items.length}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
+
+          {onLogout && (
+            <div className="relative z-10 p-3 shrink-0">
+              <AnimatePresence initial={false}>
+                {showTextLabels && currentUser?.name && (
+                  <motion.div
+                    key="sidebar-user-card"
+                    initial={{ opacity: 0, height: 0, y: 8 }}
+                    animate={{ opacity: 1, height: 'auto', y: 0 }}
+                    exit={{ opacity: 0, height: 0, y: 8 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mb-2 flex items-center gap-2.5 px-2.5 py-2 rounded-2xl bg-white/85 backdrop-blur-md border border-white/90 shadow-[0_8px_20px_rgba(24,10,14,0.08)]">
+                      <div className="relative w-8 h-8 rounded-full bg-gradient-to-br from-[#EE1D2A] to-[#B00610] text-white font-black text-[11px] flex items-center justify-center shrink-0 shadow-xs">
+                        {String(currentUser.name || 'A').slice(0, 2).toUpperCase()}
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                       </div>
-                    </motion.div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11.5px] font-extrabold text-[#1B1717] truncate leading-tight">
+                          {currentUser.name}
+                        </p>
+                        <p className="text-[9.5px] font-semibold text-gray-500 truncate leading-tight">
+                          @{currentUser.username || 'staff'} · {currentUser.role || 'Staff'}
+                        </p>
+                      </div>
+                      <ChevronRight size={14} className="text-gray-400 shrink-0" />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <button
+                type="button"
+                onClick={() => setShowConfirmLogout(true)}
+                disabled={isLoggingOut}
+                title="Logout from portal"
+                className={`group w-full flex items-center justify-center py-2.5 bg-white/60 backdrop-blur-md hover:bg-white/85 text-[#C80815] rounded-full border border-white/85 text-sm font-extrabold shadow-[0_8px_24px_rgba(184,6,18,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] hover:shadow-[0_12px_28px_rgba(184,6,18,0.3)] hover:-translate-y-0.5 transition-all duration-300 active:scale-95 cursor-pointer ${!showTextLabels ? 'px-0' : 'px-4'
+                  }`}
+              >
+                <LogOut
+                  size={18}
+                  className="shrink-0 transition-transform duration-300 group-hover:-translate-x-0.5"
+                />
+                <AnimatePresence initial={false}>
+                  {showTextLabels && (
+                    <motion.span
+                      key="sidebar-logout-label"
+                      initial={{ opacity: 0, width: 0 }}
+                      animate={{ opacity: 1, width: 'auto' }}
+                      exit={{ opacity: 0, width: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="ml-2 whitespace-nowrap overflow-hidden"
+                    >
+                      Logout
+                    </motion.span>
                   )}
                 </AnimatePresence>
-
-                {showSub && liveCategories.length > 0 && (
-                  <div className="bg-[#111111]/85 border-y border-[#262626] animate-fadeSlideUp">
-                    <p className="text-[10px] uppercase font-bold text-bk-gold/80 tracking-widest pt-2 pb-1 px-4 ml-5">
-                      Menu Categories
-                    </p>
-                    <div
-                      ref={subCatScrollRef}
-                      className="relative max-h-[240px] overflow-y-auto pl-9 pr-3 pb-2 space-y-0.5 scroll-smooth"
-                      style={{ scrollbarWidth: 'thin', scrollbarColor: '#E4212B #1c1c1c' }}
-                    >
-                      {catIndicator.visible && (
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute top-0 left-0 bg-bk-red rounded-md shadow z-0"
-                          style={{
-                            width: `${catIndicator.width}px`,
-                            height: `${catIndicator.height}px`,
-                            transform: `translate3d(${catIndicator.left}px, ${catIndicator.top}px, 0)`,
-                            transition:
-                              'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 200ms ease, height 200ms ease',
-                          }}
-                        />
-                      )}
-                      {liveCategories.map((cat) => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          data-sidebar-cat={cat.id}
-                          onClick={() => handleCategoryClick(cat.id)}
-                          className={`relative z-10 w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-200 cursor-pointer ${
-                            activeCategory === cat.id
-                              ? 'text-white font-bold'
-                              : 'text-[#a8a8a8] hover:text-white hover:bg-[#242424]'
-                          }`}
-                        >
-                          {CATEGORY_ICONS[cat.id] ?? <Drumstick size={14} className="shrink-0" />}
-                          <span className="truncate">{cat.name}</span>
-                          <span className="ml-auto text-[10px] opacity-50 shrink-0">{cat.items.length}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {onLogout && (
-          <div className="p-3 border-t border-[#262626] bg-[#141414] shrink-0 space-y-2">
-            {showTextLabels && currentUser?.name && (
-              <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-[#1f1f1f] border border-[#2f2f2f]">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-bk-gold to-amber-500 text-[#2A1B1B] font-black text-[11px] flex items-center justify-center shrink-0">
-                  {String(currentUser.name || 'A').slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-extrabold text-white truncate leading-tight">
-                    {currentUser.name}
-                  </p>
-                  <p className="text-[9.5px] font-semibold text-bk-gold/80 truncate leading-tight">
-                    @{currentUser.username || 'staff'} · {currentUser.role || 'Staff'}
-                  </p>
-                </div>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowConfirmLogout(true)}
-              disabled={isLoggingOut}
-              title="Logout from portal"
-              className={`group w-full flex items-center justify-center gap-2 py-2.5 bg-white hover:bg-gradient-to-r hover:from-bk-red hover:to-bk-red-dark text-bk-red hover:text-white rounded-xl border border-red-200 hover:border-bk-red text-sm font-extrabold shadow-sm hover:shadow-[0_6px_16px_rgba(228,33,43,0.24)] hover:-translate-y-0.5 transition-all duration-300 active:scale-95 ${
-                !showTextLabels ? 'px-0' : 'px-4'
-              }`}
-            >
-              <LogOut
-                size={18}
-                className="shrink-0 transition-transform duration-300 group-hover:-translate-x-0.5"
-              />
-              {showTextLabels && <span>Logout</span>}
-            </button>
-          </div>
-        )}
-      </aside>
+              </button>
+            </div>
+          )}
+        </motion.aside>
+      </div>
 
       {showConfirmLogout &&
         createPortal(

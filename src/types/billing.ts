@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 export type ViewId =
   | 'dashboard'
   | 'billing'
-  | 'table-orders'
+  | 'tokenization'
   | 'orders'
   | 'insights'
   | 'menu'
@@ -12,11 +12,33 @@ export type ViewId =
   | 'settings'
   | 'new-tab';
 
+export type TokenFilterMode = 'all' | 'paid' | 'not-paid' | 'walk-in' | 'closed' | 'parcel';
+
+export type TokenGuestType = 'walk-in' | 'table';
+
+export interface OrderRound {
+  roundNo: number;
+  items: CartItem[];
+  createdAt: string;
+  paidImmediately?: boolean;
+  miniPrinted?: boolean;
+}
+
+export interface TokenPaymentRecord {
+  id: string;
+  amount: number;
+  mode: string;
+  split?: PaymentSplit | null;
+  time: string;
+  roundNo?: number;
+}
+
 export interface AppTab {
   id: string;
   view: ViewId;
-  tableSection: TableOrderSection;
+  tableSection?: TableOrderSection;
   category: string;
+  tokenFilter?: TokenFilterMode;
 }
 
 export interface TabBillDraft {
@@ -30,6 +52,7 @@ export interface TabBillDraft {
   orderType: OrderType;
   selectedTableId: string | null;
   activeTokenNo: number | null;
+  addingExtraTokenId?: string | null;
   isCartOpen: boolean;
 }
 
@@ -105,14 +128,29 @@ export interface ParcelConfig {
   multiItemCharge: number;
 }
 
-export type HeldTableStatus = 'occupied' | 'ready' | 'bill-requested';
+export type HeldTableStatus =
+  | 'occupied'
+  | 'ready'
+  | 'bill-requested'
+  | 'preparing'
+  | 'eating'
+  | 'waiting';
+
+export type TokenOrderStatus = 'OPEN' | 'CLOSED';
+
+export type ReceiptPrintMode = 'both' | 'mini-only' | 'customer-only';
 
 export interface HeldTableBill {
   id: string;
   tableId: string;
   tableName: string;
   tokenNo: number;
+  guestType?: TokenGuestType;
+  status?: TokenOrderStatus;
   items: CartItem[];
+  rounds?: OrderRound[];
+  payments?: TokenPaymentRecord[];
+  invoiceNo?: string | number;
   customerName?: string;
   customerPhone?: string;
   discount?: DiscountDraft;
@@ -136,11 +174,45 @@ export interface Order {
   discountValue?: number;
   parcelCharge?: number;
   orderType?: OrderType;
+  guestType?: TokenGuestType;
   tableId?: string;
   tableName?: string;
   tokenNo?: number;
+  status?: TokenOrderStatus;
+  rounds?: OrderRound[];
+  payments?: TokenPaymentRecord[];
+  paidBefore?: number;
+  payNow?: number;
+  balanceDue?: number;
+  isPaid?: boolean;
+  billTitle?: string;
+  printMode?: ReceiptPrintMode;
+  miniBillItems?: CartItem[];
+  miniBillHeaderTag?: string;
   total: number;
   isEdited?: boolean;
+}
+
+export interface TokenRoundOrderInput {
+  items: CartItem[];
+  guestType?: TokenGuestType;
+  tableId?: string | null;
+  tableName?: string | null;
+  customerName?: string;
+  customerPhone?: string;
+  discount?: DiscountDraft;
+  paymentMode?: string;
+  paymentSplit?: PaymentSplit | null;
+  payImmediately: boolean;
+}
+
+export interface TokenClosePaymentInput {
+  paymentMode?: string;
+  paymentSplit?: PaymentSplit | null;
+  discount?: DiscountDraft;
+  customerName?: string;
+  customerPhone?: string;
+  extraItems?: CartItem[];
 }
 
 export interface FinalizeOrderMeta {
@@ -308,6 +380,38 @@ export interface BillingContextValue {
   dineInGateTrigger: number;
   settleHeldBill: (heldId: string, meta?: FinalizeOrderMeta) => Order | null;
   deleteHeldBill: (heldId: string) => void;
+  createDineInToken: (input: TokenRoundOrderInput) => { token: HeldTableBill; order: Order } | null;
+  addRoundToDineInToken: (
+    heldId: string,
+    items: CartItem[],
+    options: {
+      payImmediately: boolean;
+      paymentMode?: string;
+      paymentSplit?: PaymentSplit | null;
+      discount?: DiscountDraft;
+    }
+  ) => { token: HeldTableBill; order: Order } | null;
+  settleBalanceOnOpenToken: (
+    heldId: string,
+    options?: {
+      paymentMode?: string;
+      paymentSplit?: PaymentSplit | null;
+      discount?: DiscountDraft;
+    }
+  ) => { token: HeldTableBill; order: Order } | null;
+  collectPayAndCloseDineInToken: (
+    heldId: string,
+    input?: TokenClosePaymentInput
+  ) => Order | null;
+  closeSettledDineInToken: (heldId: string, printFinalBill?: boolean) => Order | null;
+  addingExtraToken: HeldTableBill | null;
+  startAddingExtraToToken: (heldId: string) => void;
+  startNewPosDineInToken: () => void;
+  startNewPosTakeAwayOrder: () => void;
+  cancelAddingExtraToToken: () => void;
+  holdPosDineInOrder: (printMiniBill?: boolean) => Order | null;
+  payPosExtraItems: (meta: FinalizeOrderMeta) => Order | null;
+  discardPosDraft: () => void;
   discountDraft: DiscountDraft;
   setDiscountDraft: Dispatch<SetStateAction<DiscountDraft>>;
   discountSummary: DiscountSummary;
@@ -329,6 +433,7 @@ export interface BillingContextValue {
   orders: Order[];
   finalizeOrder: (meta: FinalizeOrderMeta) => Order;
   deleteOrder: (invoiceNo: string | number) => void;
+  clearAllOrders: () => void;
   storeSettings: StoreSettings;
   updateStoreSettings: (newSettings: Partial<StoreSettings>) => void;
   categories: MenuCategory[];
