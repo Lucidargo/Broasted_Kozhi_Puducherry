@@ -1098,7 +1098,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.10',
+      version: '1.0.11',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -3255,16 +3255,34 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     (invoiceNo: string | number) => {
       ordersHydratedRef.current = true;
       ordersMutatedLocallyRef.current = true;
-      setOrders((prev) => {
-        const remaining = prev.filter((o) => String(o.invoiceNo) !== String(invoiceNo));
-        localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo(remaining, new Date())));
-        return remaining;
-      });
-      if (editingOrder && String(editingOrder.invoiceNo) === String(invoiceNo)) {
+      const targetInvoiceStr = String(invoiceNo);
+      const deletedOrder =
+        ordersRef.current.find((o) => String(o.invoiceNo) === targetInvoiceStr) || null;
+      const nextOrders = ordersRef.current.filter(
+        (o) => String(o.invoiceNo) !== targetInvoiceStr
+      );
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
+      localStorage.setItem(COUNTER_KEY, String(getNextInvoiceNo(nextOrders, new Date())));
+
+      const matchedHeldTokens = heldBillsRef.current.filter(
+        (h) =>
+          (h.invoiceNo !== undefined && String(h.invoiceNo) === targetInvoiceStr) ||
+          (deletedOrder?.tokenNo !== undefined && h.tokenNo === deletedOrder.tokenNo)
+      );
+      if (matchedHeldTokens.length > 0) {
+        const matchedIds = new Set(matchedHeldTokens.map((h) => h.id));
+        const nextHeldList = heldBillsRef.current.filter((h) => !matchedIds.has(h.id));
+        heldBillsRef.current = nextHeldList;
+        setHeldBills(nextHeldList);
+        matchedHeldTokens.forEach((tok) => clearRemovedHeldTokenAcrossTabs(tok));
+      }
+
+      if (editingOrder && String(editingOrder.invoiceNo) === targetInvoiceStr) {
         cancelEditOrder();
       }
     },
-    [editingOrder, cancelEditOrder]
+    [editingOrder, cancelEditOrder, clearRemovedHeldTokenAcrossTabs]
   );
 
   const value: BillingContextValue = {

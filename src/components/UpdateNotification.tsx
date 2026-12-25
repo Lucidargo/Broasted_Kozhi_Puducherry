@@ -17,7 +17,7 @@ export default function UpdateNotification() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; right: number }>({ top: 64, right: 16 });
-  const [installedVersion, setInstalledVersion] = useState('1.0.10');
+  const [installedVersion, setInstalledVersion] = useState('1.0.11');
 
   const updatePopoverPosition = useCallback(() => {
     if (!dropdownRef.current) return;
