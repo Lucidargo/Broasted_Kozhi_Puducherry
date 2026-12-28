@@ -11,6 +11,7 @@ import InsightsPage from './components/Insights/InsightsPage';
 import MenuInventoryPage from './components/MenuInventory/MenuInventoryPage';
 import StaffManagementPage from './components/StaffManagement/StaffManagementPage';
 import SettingsPage from './components/Settings/SettingsPage';
+import ExpensesPage from './components/Expenses/ExpensesPage';
 import LoginPage from './components/LoginPage';
 import DashboardPage from './Dashboard/DashboardPage';
 import ChromeTabBar from './components/TabBar/ChromeTabBar';
@@ -22,6 +23,7 @@ import { useBilling } from './context/useBilling';
 import { CATEGORIES } from './data/menuData';
 import type {
   AppTab,
+  ExpensesSubView,
   FinalizeOrderMeta,
   Order,
   TokenFilterMode,
@@ -67,6 +69,13 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
   const setActiveTokenFilter = useCallback(
     (tokenFilter: TokenFilterMode) => {
       updateActiveTab({ tokenFilter });
+    },
+    [updateActiveTab]
+  );
+
+  const setActiveExpensesTab = useCallback(
+    (expensesTab: ExpensesSubView) => {
+      updateActiveTab({ expensesTab });
     },
     [updateActiveTab]
   );
@@ -192,6 +201,8 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
           setActiveCategory={setActiveCategory}
           activeTokenFilter={activeTab.tokenFilter || 'all'}
           setActiveTokenFilter={setActiveTokenFilter}
+          activeExpensesTab={activeTab.expensesTab || 'dashboard'}
+          setActiveExpensesTab={setActiveExpensesTab}
           onOpenInNewTab={openNewTab}
           onLogout={onLogout}
         />
@@ -274,6 +285,14 @@ function AppShell({ onLogout }: { onLogout: () => void }) {
                     onToggleSidebar={handleToggleSidebar}
                     collapsed={collapsed}
                     onEditOrder={() => setActiveView('billing')}
+                  />
+                )}
+
+                {activeTab.view === 'expenses' && (
+                  <ExpensesPage
+                    activeSubTab={activeTab.expensesTab || 'dashboard'}
+                    setActiveSubTab={setActiveExpensesTab}
+                    onToggleSidebar={handleToggleSidebar}
                   />
                 )}
 

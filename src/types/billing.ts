@@ -6,11 +6,94 @@ export type ViewId =
   | 'billing'
   | 'tokenization'
   | 'orders'
+  | 'expenses'
   | 'insights'
   | 'menu'
   | 'staff'
   | 'settings'
   | 'new-tab';
+
+export type ExpensesSubView =
+  | 'dashboard'
+  | 'billing'
+  | 'history'
+  | 'add-expense'
+  | 'stock-overview'
+  | 'expense-history';
+
+export type ExpenseEntryType = 'stock' | 'salary' | 'person';
+
+export interface StockExpenseCategory {
+  id: string;
+  name: string;
+  icon: string;
+  isDefault?: boolean;
+}
+
+export type StockUnit = 'Kg' | 'Ltr' | 'g' | 'ml' | 'Pcs' | 'Pack' | 'Box' | 'Bottle';
+
+export interface StockItem {
+  id: string;
+  name: string;
+  category: string;
+  unit: StockUnit | string;
+  purchasedTotal?: number;
+  usedTotal?: number;
+  currentStock: number;
+  minStock: number;
+  unitCost: number;
+  image?: string;
+  updatedAt: string;
+}
+
+export interface ExpenseLineItem {
+  id: string;
+  stockItemId?: string;
+  name: string;
+  category?: string;
+  unit: string;
+  unitPrice: number;
+  qty: number;
+  total: number;
+  updateStock: boolean;
+  image?: string;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  purchaseDate: string;
+  createdAt: string;
+  entryType?: ExpenseEntryType;
+  direction?: 'in' | 'out';
+  supplierName: string;
+  paymentMode?: string;
+  notes?: string;
+  category?: string;
+  employeeName?: string;
+  salaryType?: string;
+  personName?: string;
+  purpose?: string;
+  items: ExpenseLineItem[];
+  grandTotal: number;
+  stockUpdatedCount: number;
+}
+
+export interface StockUsageLog {
+  id: string;
+  stockItemId: string;
+  itemName: string;
+  category?: string;
+  unit: string;
+  unitCost?: number;
+  totalValue?: number;
+  type: 'add' | 'use' | 'adjust';
+  qty: number;
+  prevStock: number;
+  newStock: number;
+  reason?: string;
+  usageDate?: string;
+  createdAt: string;
+}
 
 export type TokenFilterMode = 'all' | 'paid' | 'not-paid' | 'walk-in' | 'closed' | 'parcel';
 
@@ -39,6 +122,7 @@ export interface AppTab {
   tableSection?: TableOrderSection;
   category: string;
   tokenFilter?: TokenFilterMode;
+  expensesTab?: ExpensesSubView;
 }
 
 export interface TabBillDraft {
@@ -479,4 +563,70 @@ export interface BillingContextValue {
   activeBillingTabId: string;
   switchBillingTab: (nextTabId: string) => void;
   removeBillingTabDraft: (tabId: string) => void;
+  stockItems: StockItem[];
+  expenses: ExpenseRecord[];
+  stockUsageLogs: StockUsageLog[];
+  expenseCategories: StockExpenseCategory[];
+  saveExpenseCategory: (payload: { id?: string; name: string; icon: string }) => StockExpenseCategory | null;
+  deleteExpenseCategory: (categoryId: string) => void;
+  resetExpenseCategories: () => void;
+  addExpenseRecord: (input: {
+    purchaseDate: string;
+    supplierName: string;
+    paymentMode?: string;
+    notes?: string;
+    entryType?: ExpenseEntryType;
+    direction?: 'in' | 'out';
+    category?: string;
+    employeeName?: string;
+    salaryType?: string;
+    personName?: string;
+    purpose?: string;
+    items: Array<{
+      stockItemId?: string;
+      name: string;
+      category?: string;
+      unit: string;
+      unitPrice: number;
+      qty: number;
+      total: number;
+      updateStock: boolean;
+      image?: string;
+    }>;
+  }) => ExpenseRecord;
+  updateExpenseRecord: (
+    expenseId: string,
+    patch: {
+      purchaseDate?: string;
+      paymentMode?: string;
+      notes?: string;
+      category?: string;
+      qty?: number;
+      unitPrice?: number;
+      total?: number;
+      itemName?: string;
+    }
+  ) => void;
+  deleteExpenseRecord: (expenseId: string) => void;
+  deductStockItem: (
+    stockItemId: string,
+    qtyUsed: number,
+    reason?: string,
+    usageDate?: string
+  ) => boolean;
+  restockStockItem: (
+    stockItemId: string,
+    qtyAdded: number,
+    options?: {
+      unitPrice?: number;
+      supplierName?: string;
+      recordExpense?: boolean;
+      purchaseDate?: string;
+    }
+  ) => boolean;
+  upsertStockItem: (
+    input: Partial<StockItem> & { name: string; unit: string; category: string }
+  ) => StockItem;
+  deleteStockItem: (stockItemId: string) => void;
+  clearAllStockData: () => void;
 }

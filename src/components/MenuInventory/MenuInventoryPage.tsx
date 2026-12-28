@@ -656,15 +656,20 @@ export default function MenuInventoryPage({ onToggleSidebar }: MenuInventoryPage
                         {/* Product Details */}
                         <div className="flex items-center gap-3 min-w-0 pr-2">
                           {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              loading="eager"
-                              decoding="async"
-                              className={`w-12 h-12 rounded-xl object-cover shrink-0 border border-bk-gold/35 shadow-2xs transition-transform duration-300 group-hover:scale-105 ${
-                                !isAvailable ? 'grayscale opacity-50' : ''
-                              }`}
-                            />
+                            <div
+                              className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-bk-gold/35 shadow-2xs animate-image-focus"
+                              style={{ animationDelay: `${Math.min(idx, 12) * 25}ms` }}
+                            >
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                loading="eager"
+                                decoding="async"
+                                className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+                                  !isAvailable ? 'grayscale opacity-50' : ''
+                                }`}
+                              />
+                            </div>
                           ) : (
                             <div className="w-12 h-12 rounded-xl bg-bk-gold/20 flex items-center justify-center font-black text-bk-gold-dark text-xs shrink-0 border border-bk-gold/30">
                               BK
@@ -816,13 +821,18 @@ export default function MenuInventoryPage({ onToggleSidebar }: MenuInventoryPage
               >
                 <div className="flex items-start gap-3">
                   {item.image ? (
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className={`w-16 h-16 rounded-xl object-cover shrink-0 border border-bk-gold/30 ${
-                        !isAvailable ? 'grayscale opacity-50' : ''
-                      }`}
-                    />
+                    <div
+                      className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-bk-gold/30 animate-image-focus"
+                      style={{ animationDelay: `${Math.min(idx, 12) * 25}ms` }}
+                    >
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className={`w-full h-full object-cover ${
+                          !isAvailable ? 'grayscale opacity-50' : ''
+                        }`}
+                      />
+                    </div>
                   ) : (
                     <div className="w-16 h-16 rounded-xl bg-bk-gold/20 flex items-center justify-center font-black text-bk-gold-dark text-sm shrink-0">
                       BK

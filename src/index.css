@@ -201,6 +201,10 @@
     animation: cardReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  .animate-image-focus {
+    animation: imageBlurFocusReveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   .animate-pop-badge {
     animation: popBadge 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
@@ -349,6 +353,26 @@
   }
 
   to {
+    opacity: 1;
+  }
+}
+
+@keyframes imageBlurFocusReveal {
+  0% {
+    filter: blur(11px) saturate(0.85);
+    transform: scale(1.06);
+    opacity: 0.72;
+  }
+
+  55% {
+    filter: blur(3.5px) saturate(0.96);
+    transform: scale(1.02);
+    opacity: 0.94;
+  }
+
+  100% {
+    filter: blur(0px) saturate(1);
+    transform: scale(1);
     opacity: 1;
   }
 }

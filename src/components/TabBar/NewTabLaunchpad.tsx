@@ -11,6 +11,7 @@ import {
   Layers,
   Menu,
   Ticket,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
@@ -67,6 +68,15 @@ export default function NewTabLaunchpad({
       icon: ShoppingBag,
       accentBg: 'from-rose-50 to-pink-50 border-rose-200',
       accentText: 'text-rose-700',
+    },
+    {
+      id: 'expenses',
+      title: 'Expenses & Stock',
+      subtitle: 'Add purchases, auto-increase stock, deduct daily usage & reports',
+      view: 'expenses',
+      icon: Wallet,
+      accentBg: 'from-rose-50 to-amber-50 border-rose-200',
+      accentText: 'text-[#DC0914]',
     },
     {
       id: 'dashboard',

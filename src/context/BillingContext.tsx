@@ -22,12 +22,21 @@ import {
   DEFAULT_ADMIN_USER,
   DEFAULT_ADMIN_PASS,
 } from '../utils/staffConfig';
+import {
+  DEFAULT_EXPENSE_CATEGORIES,
+  INITIAL_STOCK_ITEMS,
+  hydrateStockItemImages,
+  resolveStockItemImage,
+} from '../utils/expenseStockDefaults';
 import type {
   BillingContextValue,
   CartItem,
   ComboOffer,
   DiningTable,
   DiscountDraft,
+  ExpenseEntryType,
+  ExpenseLineItem,
+  ExpenseRecord,
   FinalizeOrderMeta,
   HeldTableBill,
   MenuCategory,
@@ -42,6 +51,9 @@ import type {
   StaffMember,
   StaffRoleOption,
   StaffShiftOption,
+  StockExpenseCategory,
+  StockItem,
+  StockUsageLog,
   StoreSettings,
   TabBillDraft,
   TokenClosePaymentInput,
@@ -64,6 +76,10 @@ const TABLES_KEY = 'bk_dining_tables_v1';
 const HELD_BILLS_KEY = 'bk_held_bills_v1';
 const PARCEL_CONFIG_KEY = 'bk_parcel_config_v1';
 const ORDER_TYPE_KEY = 'bk_order_type_v1';
+const STOCK_ITEMS_KEY = 'bk_stock_items_v1';
+const EXPENSES_KEY = 'bk_expenses_v1';
+const STOCK_USAGE_LOGS_KEY = 'bk_stock_usage_logs_v1';
+const EXPENSE_CATEGORIES_KEY = 'bk_expense_categories_v1';
 
 const DEFAULT_TABLES: DiningTable[] = Array.from({ length: 8 }, (_, idx) => ({
   id: `table-${idx + 1}`,
@@ -275,14 +291,113 @@ function loadCategories(): MenuCategory[] {
   }
 }
 
+const UNUSED_DEFAULT_SEED_IDS = new Set([
+  'stk-cooking-oil',
+  'stk-tomato',
+  'stk-chicken-meat',
+  'stk-onion',
+  'stk-potato',
+  'stk-spices',
+  'stk-packaging',
+]);
+
+function normalizeStockItemRecord(it: StockItem): StockItem {
+  const curr = Math.max(0, roundCurrency(Number(it.currentStock) || 0));
+  const used = Math.max(0, roundCurrency(Number(it.usedTotal) || 0));
+  const purchased = Math.max(
+    roundCurrency(Number(it.purchasedTotal) || 0),
+    roundCurrency(curr + used)
+  );
+  return {
+    ...it,
+    currentStock: curr,
+    usedTotal: used,
+    purchasedTotal: purchased,
+  };
+}
+
+function loadStockItems(): StockItem[] {
+  try {
+    const raw = localStorage.getItem(STOCK_ITEMS_KEY);
+    if (!raw) return INITIAL_STOCK_ITEMS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return INITIAL_STOCK_ITEMS;
+    const hydrated = hydrateStockItemImages(parsed as StockItem[])
+      .map(normalizeStockItemRecord)
+      .filter(
+        (it) =>
+          !(
+            UNUSED_DEFAULT_SEED_IDS.has(it.id) &&
+            it.currentStock === 0 &&
+            (it.purchasedTotal || 0) === 0 &&
+            (it.usedTotal || 0) === 0
+          )
+      );
+    return hydrated;
+  } catch {
+    return INITIAL_STOCK_ITEMS;
+  }
+}
+
+function loadExpenseCategories(): StockExpenseCategory[] {
+  try {
+    const raw = localStorage.getItem(EXPENSE_CATEGORIES_KEY);
+    if (!raw) return DEFAULT_EXPENSE_CATEGORIES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0
+      ? (parsed as StockExpenseCategory[])
+      : DEFAULT_EXPENSE_CATEGORIES;
+  } catch {
+    return DEFAULT_EXPENSE_CATEGORIES;
+  }
+}
+
+function loadExpenses(): ExpenseRecord[] {
+  try {
+    const raw = localStorage.getItem(EXPENSES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ExpenseRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadStockUsageLogs(): StockUsageLog[] {
+  try {
+    const raw = localStorage.getItem(STOCK_USAGE_LOGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StockUsageLog[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function BillingProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [orders, setOrders] = useState<Order[]>(loadOrders);
+  const [stockItems, setStockItems] = useState<StockItem[]>(loadStockItems);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(loadExpenses);
+  const [stockUsageLogs, setStockUsageLogs] = useState<StockUsageLog[]>(loadStockUsageLogs);
+  const [expenseCategories, setExpenseCategories] =
+    useState<StockExpenseCategory[]>(loadExpenseCategories);
+  const stockItemsRef = useRef<StockItem[]>(stockItems);
+  const expensesRef = useRef<ExpenseRecord[]>(expenses);
+  const usageLogsRef = useRef<StockUsageLog[]>(stockUsageLogs);
   const ordersHydratedRef = useRef<boolean>(
     orders.length > 0 || typeof window === 'undefined' || !window.electronAPI?.readFileData
   );
   const ordersMutatedLocallyRef = useRef<boolean>(false);
+  const expensesDataHydratedRef = useRef<boolean>(
+    stockItems.length > 0 ||
+      expenses.length > 0 ||
+      stockUsageLogs.length > 0 ||
+      typeof window === 'undefined' ||
+      !window.electronAPI?.readFileData
+  );
+  const expensesMutatedLocallyRef = useRef<boolean>(false);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(loadSettings);
   const [categories, setCategories] = useState<MenuCategory[]>(loadCategories);
   const [pricingModes, setPricingModes] = useState<PricingMode[]>(loadPricingModes);
@@ -900,6 +1015,110 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     window.electronAPI?.writeFileData?.('pricing_modes.json', pricingModes);
   }, [pricingModes]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (expensesDataHydratedRef.current || !window.electronAPI?.readFileData) {
+      expensesDataHydratedRef.current = true;
+      return;
+    }
+    Promise.all([
+      window.electronAPI.readFileData('kitchen_stock.json').catch(() => null),
+      window.electronAPI.readFileData('expenses.json').catch(() => null),
+      window.electronAPI.readFileData('stock_usage_logs.json').catch(() => null),
+      window.electronAPI.readFileData('expense_categories.json').catch(() => null),
+    ])
+      .then(([diskStock, diskExpenses, diskUsage, diskCats]) => {
+        if (cancelled) return;
+        expensesDataHydratedRef.current = true;
+        if (!expensesMutatedLocallyRef.current) {
+          if (Array.isArray(diskStock) && diskStock.length > 0) {
+            const norm = hydrateStockItemImages(diskStock as StockItem[]).map(normalizeStockItemRecord);
+            stockItemsRef.current = norm;
+            setStockItems(norm);
+            localStorage.setItem(STOCK_ITEMS_KEY, JSON.stringify(norm));
+          }
+          if (Array.isArray(diskExpenses) && diskExpenses.length > 0) {
+            const expArr = diskExpenses as ExpenseRecord[];
+            expensesRef.current = expArr;
+            setExpenses(expArr);
+            localStorage.setItem(EXPENSES_KEY, JSON.stringify(expArr));
+          }
+          if (Array.isArray(diskUsage) && diskUsage.length > 0) {
+            const usageArr = diskUsage as StockUsageLog[];
+            usageLogsRef.current = usageArr;
+            setStockUsageLogs(usageArr);
+            localStorage.setItem(STOCK_USAGE_LOGS_KEY, JSON.stringify(usageArr));
+          }
+          if (Array.isArray(diskCats) && diskCats.length > 0) {
+            const catArr = diskCats as StockExpenseCategory[];
+            setExpenseCategories(catArr);
+            localStorage.setItem(EXPENSE_CATEGORIES_KEY, JSON.stringify(catArr));
+          }
+        }
+      })
+      .catch(() => {
+        expensesDataHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    stockItemsRef.current = stockItems;
+    if (stockItems.length > 0) {
+      expensesDataHydratedRef.current = true;
+      expensesMutatedLocallyRef.current = true;
+    }
+    if (!expensesDataHydratedRef.current) return;
+    try {
+      localStorage.setItem(STOCK_ITEMS_KEY, JSON.stringify(stockItems));
+      window.electronAPI?.writeFileData?.('kitchen_stock.json', stockItems);
+    } catch {
+      // ignore storage errors
+    }
+  }, [stockItems]);
+
+  useEffect(() => {
+    expensesRef.current = expenses;
+    if (expenses.length > 0) {
+      expensesDataHydratedRef.current = true;
+      expensesMutatedLocallyRef.current = true;
+    }
+    if (!expensesDataHydratedRef.current) return;
+    try {
+      localStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses));
+      window.electronAPI?.writeFileData?.('expenses.json', expenses);
+    } catch {
+      // ignore storage errors
+    }
+  }, [expenses]);
+
+  useEffect(() => {
+    usageLogsRef.current = stockUsageLogs;
+    if (stockUsageLogs.length > 0) {
+      expensesDataHydratedRef.current = true;
+      expensesMutatedLocallyRef.current = true;
+    }
+    if (!expensesDataHydratedRef.current) return;
+    try {
+      localStorage.setItem(STOCK_USAGE_LOGS_KEY, JSON.stringify(stockUsageLogs));
+      window.electronAPI?.writeFileData?.('stock_usage_logs.json', stockUsageLogs);
+    } catch {
+      // ignore storage errors
+    }
+  }, [stockUsageLogs]);
+
+  useEffect(() => {
+    if (!expensesDataHydratedRef.current) return;
+    try {
+      localStorage.setItem(EXPENSE_CATEGORIES_KEY, JSON.stringify(expenseCategories));
+      window.electronAPI?.writeFileData?.('expense_categories.json', expenseCategories);
+    } catch {
+      // ignore storage errors
+    }
+  }, [expenseCategories]);
+
   const addStaffMember = useCallback((newStaff: Partial<StaffMember> & { name: string }) => {
     const cleanUsername = String(newStaff.username || '').trim();
     const cleanPassword = String(newStaff.password || '');
@@ -1098,7 +1317,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.11',
+      version: '1.0.12',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -1107,6 +1326,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       staffList,
       staffRoles,
       staffShifts,
+      stockItems,
+      expenses,
+      stockUsageLogs,
     };
 
     if (window.electronAPI?.exportBackup) {
@@ -1124,7 +1346,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     downloadAnchor.click();
     downloadAnchor.remove();
     return { success: true };
-  }, [orders, storeSettings, categories, pricingModes, staffList, staffRoles, staffShifts]);
+  }, [orders, storeSettings, categories, pricingModes, staffList, staffRoles, staffShifts, stockItems, expenses, stockUsageLogs]);
 
   const importBackup = useCallback(async (): Promise<boolean> => {
     let imported: Record<string, unknown> | null = null;
@@ -1153,6 +1375,15 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       }
       if (Array.isArray(imported.pricingModes) && imported.pricingModes.length > 0) {
         setPricingModes(imported.pricingModes as PricingMode[]);
+      }
+      if (Array.isArray(imported.stockItems)) {
+        setStockItems(hydrateStockItemImages(imported.stockItems as StockItem[]));
+      }
+      if (Array.isArray(imported.expenses)) {
+        setExpenses(imported.expenses as ExpenseRecord[]);
+      }
+      if (Array.isArray(imported.stockUsageLogs)) {
+        setStockUsageLogs(imported.stockUsageLogs as StockUsageLog[]);
       }
       if (Array.isArray(imported.staffList) && imported.staffList.length > 0) {
         setStaffList(normalizeStaffList(imported.staffList));
@@ -3285,6 +3516,565 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     [editingOrder, cancelEditOrder, clearRemovedHeldTokenAcrossTabs]
   );
 
+  const saveExpenseCategory: BillingContextValue['saveExpenseCategory'] = useCallback(
+    (payload) => {
+      const cleanName = String(payload.name || '').trim();
+      if (!cleanName) return null;
+      const cleanIcon = String(payload.icon || '📦').trim() || '📦';
+      let resultCat: StockExpenseCategory | null = null;
+
+      setExpenseCategories((prev) => {
+        if (payload.id) {
+          const existing = prev.find((c) => c.id === payload.id);
+          if (existing) {
+            resultCat = { ...existing, name: cleanName, icon: cleanIcon };
+            return prev.map((c) => (c.id === existing.id ? resultCat! : c));
+          }
+        }
+        const dup = prev.find(
+          (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (dup) {
+          resultCat = { ...dup, name: cleanName, icon: cleanIcon };
+          return prev.map((c) => (c.id === dup.id ? resultCat! : c));
+        }
+        resultCat = {
+          id: `expcat-${Date.now()}`,
+          name: cleanName,
+          icon: cleanIcon,
+          isDefault: false,
+        };
+        return [...prev, resultCat];
+      });
+      return resultCat;
+    },
+    []
+  );
+
+  const deleteExpenseCategory = useCallback((categoryId: string) => {
+    setExpenseCategories((prev) => prev.filter((c) => c.id !== categoryId));
+  }, []);
+
+  const resetExpenseCategories = useCallback(() => {
+    setExpenseCategories(DEFAULT_EXPENSE_CATEGORIES);
+  }, []);
+
+  const addExpenseRecord: BillingContextValue['addExpenseRecord'] = useCallback((input) => {
+    const nowIso = new Date().toISOString();
+    const entryType: ExpenseEntryType = input.entryType || 'stock';
+    let workingStock = [...stockItemsRef.current];
+    const newLogs: StockUsageLog[] = [];
+    let stockUpdatedCount = 0;
+
+    const lineItems: ExpenseLineItem[] = (input.items || [])
+      .filter((it) => it.name.trim().length > 0 && (Number(it.qty) > 0 || Number(it.total) > 0))
+      .map((it, idx) => {
+        const cleanName = it.name.trim();
+        const qty = Math.max(0, roundCurrency(Number(it.qty) || 0));
+        const rawTotal = roundCurrency(Number(it.total) || 0);
+        const unitPrice =
+          Number(it.unitPrice) > 0
+            ? roundCurrency(Number(it.unitPrice))
+            : qty > 0 && rawTotal > 0
+              ? roundCurrency(rawTotal / qty)
+              : 0;
+        const lineTotal =
+          rawTotal > 0 ? rawTotal : roundCurrency(unitPrice * Math.max(qty, 1));
+        const unit = (it.unit || 'Kg').trim() || 'Kg';
+        const resolvedImg = resolveStockItemImage(cleanName, it.category, it.image);
+
+        let matchedIdx = it.stockItemId
+          ? workingStock.findIndex((s) => s.id === it.stockItemId)
+          : -1;
+        if (matchedIdx < 0 && entryType === 'stock') {
+          matchedIdx = workingStock.findIndex(
+            (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+          );
+        }
+
+        let resolvedStockId = matchedIdx >= 0 ? workingStock[matchedIdx].id : it.stockItemId;
+
+        if (entryType === 'stock' && it.updateStock && qty > 0) {
+          stockUpdatedCount += 1;
+          if (matchedIdx >= 0) {
+            const target = workingStock[matchedIdx];
+            const prevQty = roundCurrency(Number(target.currentStock) || 0);
+            const nextQty = roundCurrency(prevQty + qty);
+            const prevPurchased = roundCurrency(
+              Number(target.purchasedTotal ?? prevQty + (Number(target.usedTotal) || 0)) || 0
+            );
+            const nextPurchased = roundCurrency(prevPurchased + qty);
+            const nextCost =
+              unitPrice > 0
+                ? unitPrice
+                : lineTotal > 0 && qty > 0
+                  ? roundCurrency(lineTotal / qty)
+                  : target.unitCost;
+            workingStock[matchedIdx] = {
+              ...target,
+              category: it.category || target.category,
+              currentStock: nextQty,
+              purchasedTotal: nextPurchased,
+              usedTotal: Number(target.usedTotal) || 0,
+              unitCost: nextCost,
+              unit: target.unit || unit,
+              image: target.image || resolvedImg,
+              updatedAt: nowIso,
+            };
+            resolvedStockId = target.id;
+            newLogs.push({
+              id: `stklog-${Date.now()}-${idx}`,
+              stockItemId: target.id,
+              itemName: target.name,
+              category: it.category || target.category,
+              unit: target.unit || unit,
+              unitCost: nextCost,
+              totalValue: lineTotal,
+              type: 'add',
+              qty,
+              prevStock: prevQty,
+              newStock: nextQty,
+              reason: `Purchase · ${input.supplierName.trim() || 'Direct'}`,
+              usageDate: input.purchaseDate || nowIso.slice(0, 10),
+              createdAt: nowIso,
+            });
+          } else {
+            const createdId = `stk-${Date.now()}-${idx}`;
+            const computedRate =
+              unitPrice > 0 ? unitPrice : qty > 0 ? roundCurrency(lineTotal / qty) : 0;
+            const newItem: StockItem = {
+              id: createdId,
+              name: cleanName,
+              category: it.category || input.category || 'Vegetables',
+              unit,
+              purchasedTotal: qty,
+              usedTotal: 0,
+              currentStock: qty,
+              minStock: 1,
+              unitCost: computedRate,
+              image: resolvedImg,
+              updatedAt: nowIso,
+            };
+            workingStock = [newItem, ...workingStock];
+            resolvedStockId = createdId;
+            newLogs.push({
+              id: `stklog-${Date.now()}-${idx}`,
+              stockItemId: createdId,
+              itemName: cleanName,
+              category: newItem.category,
+              unit,
+              unitCost: computedRate,
+              totalValue: lineTotal,
+              type: 'add',
+              qty,
+              prevStock: 0,
+              newStock: qty,
+              reason: `New stock added via purchase`,
+              usageDate: input.purchaseDate || nowIso.slice(0, 10),
+              createdAt: nowIso,
+            });
+          }
+        }
+
+        return {
+          id: `expline-${Date.now()}-${idx}`,
+          stockItemId: resolvedStockId,
+          name: cleanName,
+          category:
+            it.category ||
+            input.category ||
+            (matchedIdx >= 0 ? workingStock[matchedIdx]?.category : 'Other'),
+          unit,
+          unitPrice,
+          qty,
+          total: lineTotal,
+          updateStock: Boolean(entryType === 'stock' && it.updateStock),
+          image: (matchedIdx >= 0 ? workingStock[matchedIdx]?.image : undefined) || resolvedImg,
+        };
+      });
+
+    const grandTotal = roundCurrency(
+      lineItems.reduce((sum, line) => sum + (Number(line.total) || 0), 0)
+    );
+
+    const primaryCategory =
+      input.category ||
+      lineItems[0]?.category ||
+      (entryType === 'salary'
+        ? 'Employee Salary'
+        : entryType === 'person'
+          ? 'Person / Amount'
+          : 'Vegetables');
+
+    const newRecord: ExpenseRecord = {
+      id: `exp-${Date.now()}`,
+      purchaseDate: input.purchaseDate || new Date().toISOString().slice(0, 10),
+      createdAt: nowIso,
+      entryType,
+      direction: input.direction || 'out',
+      supplierName: input.supplierName.trim() || 'Local Market',
+      paymentMode: input.paymentMode || 'Cash',
+      notes: input.notes?.trim() || undefined,
+      category: primaryCategory,
+      employeeName: input.employeeName,
+      salaryType: input.salaryType,
+      personName: input.personName,
+      purpose: input.purpose,
+      items: lineItems,
+      grandTotal,
+      stockUpdatedCount,
+    };
+
+    const nextExpenses = [newRecord, ...expensesRef.current];
+    expensesRef.current = nextExpenses;
+    setExpenses(nextExpenses);
+
+    if (stockUpdatedCount > 0) {
+      stockItemsRef.current = workingStock;
+      setStockItems(workingStock);
+      const nextLogs = [...newLogs, ...usageLogsRef.current].slice(0, 500);
+      usageLogsRef.current = nextLogs;
+      setStockUsageLogs(nextLogs);
+    }
+
+    return newRecord;
+  }, []);
+
+  const updateExpenseRecord: BillingContextValue['updateExpenseRecord'] = useCallback(
+    (expenseId, patch) => {
+      const target = expensesRef.current.find((e) => e.id === expenseId);
+      if (!target) return;
+      const nowIso = new Date().toISOString();
+      const firstLine = target.items[0];
+
+      const nextQty =
+        patch.qty !== undefined
+          ? Math.max(0, roundCurrency(Number(patch.qty) || 0))
+          : firstLine?.qty ?? 0;
+      const nextRate =
+        patch.unitPrice !== undefined
+          ? Math.max(0, roundCurrency(Number(patch.unitPrice) || 0))
+          : firstLine?.unitPrice ?? 0;
+      const nextTotal =
+        patch.total !== undefined
+          ? Math.max(0, roundCurrency(Number(patch.total) || 0))
+          : firstLine && patch.qty !== undefined
+            ? roundCurrency(nextQty * nextRate)
+            : target.grandTotal;
+      const derivedRate =
+        patch.total !== undefined && nextQty > 0 && patch.unitPrice === undefined
+          ? roundCurrency(nextTotal / nextQty)
+          : nextRate;
+
+      // Sync linked stock delta when quantity changes on a stock item expense
+      if (
+        (target.entryType || 'stock') === 'stock' &&
+        firstLine?.updateStock &&
+        firstLine.stockItemId &&
+        patch.qty !== undefined &&
+        nextQty !== firstLine.qty
+      ) {
+        const delta = roundCurrency(nextQty - firstLine.qty);
+        const nextStockList = stockItemsRef.current.map((s) => {
+          if (s.id !== firstLine.stockItemId) return s;
+          const prevCurr = roundCurrency(Number(s.currentStock) || 0);
+          const prevPurchased = roundCurrency(
+            Number(s.purchasedTotal ?? prevCurr + (Number(s.usedTotal) || 0)) || 0
+          );
+          return {
+            ...s,
+            currentStock: Math.max(0, roundCurrency(prevCurr + delta)),
+            purchasedTotal: Math.max(0, roundCurrency(prevPurchased + delta)),
+            unitCost: derivedRate > 0 ? derivedRate : s.unitCost,
+            updatedAt: nowIso,
+          };
+        });
+        stockItemsRef.current = nextStockList;
+        setStockItems(nextStockList);
+      }
+
+      const nextItems = target.items.map((ln, idx) =>
+        idx === 0
+          ? {
+              ...ln,
+              name: patch.itemName?.trim() || ln.name,
+              category: patch.category || ln.category,
+              qty: nextQty,
+              unitPrice: derivedRate,
+              total: nextTotal,
+            }
+          : ln
+      );
+
+      const updated: ExpenseRecord = {
+        ...target,
+        purchaseDate: patch.purchaseDate || target.purchaseDate,
+        paymentMode: patch.paymentMode || target.paymentMode,
+        notes: patch.notes !== undefined ? patch.notes : target.notes,
+        category: patch.category || target.category,
+        items: nextItems,
+        grandTotal: roundCurrency(
+          nextItems.reduce((s, it) => s + (Number(it.total) || 0), 0)
+        ),
+      };
+
+      const nextExpenses = expensesRef.current.map((e) =>
+        e.id === expenseId ? updated : e
+      );
+      expensesRef.current = nextExpenses;
+      setExpenses(nextExpenses);
+    },
+    []
+  );
+
+  const deleteExpenseRecord = useCallback((expenseId: string) => {
+    const nextExpenses = expensesRef.current.filter((e) => e.id !== expenseId);
+    expensesRef.current = nextExpenses;
+    setExpenses(nextExpenses);
+  }, []);
+
+  const deductStockItem = useCallback(
+    (
+      stockItemId: string,
+      qtyUsed: number,
+      reason = 'Daily Kitchen Usage',
+      usageDate?: string
+    ): boolean => {
+      const cleanQty = roundCurrency(Number(qtyUsed) || 0);
+      if (cleanQty <= 0) return false;
+      const target = stockItemsRef.current.find((s) => s.id === stockItemId);
+      if (!target) return false;
+
+      const nowIso = new Date().toISOString();
+      const prevQty = roundCurrency(Number(target.currentStock) || 0);
+      const nextQty = Math.max(0, roundCurrency(prevQty - cleanQty));
+      const actualDeducted = roundCurrency(prevQty - nextQty);
+      if (actualDeducted <= 0) return false;
+
+      const prevUsed = roundCurrency(Number(target.usedTotal) || 0);
+      const nextUsed = roundCurrency(prevUsed + actualDeducted);
+      const prevPurchased = roundCurrency(
+        Number(target.purchasedTotal ?? prevQty + prevUsed) || 0
+      );
+
+      const nextStockList = stockItemsRef.current.map((s) =>
+        s.id === stockItemId
+          ? {
+              ...s,
+              purchasedTotal: prevPurchased,
+              usedTotal: nextUsed,
+              currentStock: nextQty,
+              updatedAt: nowIso,
+            }
+          : s
+      );
+      stockItemsRef.current = nextStockList;
+      setStockItems(nextStockList);
+
+      const logEntry: StockUsageLog = {
+        id: `stklog-${Date.now()}`,
+        stockItemId: target.id,
+        itemName: target.name,
+        category: target.category,
+        unit: target.unit,
+        unitCost: target.unitCost,
+        totalValue: roundCurrency(actualDeducted * (Number(target.unitCost) || 0)),
+        type: 'use',
+        qty: actualDeducted,
+        prevStock: prevQty,
+        newStock: nextQty,
+        reason: reason.trim() || 'Daily Kitchen Usage',
+        usageDate: usageDate || nowIso.slice(0, 10),
+        createdAt: nowIso,
+      };
+      const nextLogs = [logEntry, ...usageLogsRef.current].slice(0, 500);
+      usageLogsRef.current = nextLogs;
+      setStockUsageLogs(nextLogs);
+      return true;
+    },
+    []
+  );
+
+  const restockStockItem: BillingContextValue['restockStockItem'] = useCallback(
+    (stockItemId, qtyAdded, options) => {
+      const cleanQty = roundCurrency(Number(qtyAdded) || 0);
+      if (cleanQty <= 0) return false;
+      const target = stockItemsRef.current.find((s) => s.id === stockItemId);
+      if (!target) return false;
+
+      const nowIso = new Date().toISOString();
+      const unitCost =
+        options?.unitPrice !== undefined && options.unitPrice > 0
+          ? roundCurrency(options.unitPrice)
+          : target.unitCost;
+
+      if (options?.recordExpense) {
+        addExpenseRecord({
+          purchaseDate: options.purchaseDate || nowIso.slice(0, 10),
+          supplierName: options.supplierName?.trim() || 'Direct Restock',
+          paymentMode: 'Cash',
+          entryType: 'stock',
+          category: target.category,
+          items: [
+            {
+              stockItemId: target.id,
+              name: target.name,
+              category: target.category,
+              unit: target.unit,
+              unitPrice: unitCost,
+              qty: cleanQty,
+              total: roundCurrency(unitCost * cleanQty),
+              updateStock: true,
+              image: target.image,
+            },
+          ],
+        });
+        return true;
+      }
+
+      const prevQty = roundCurrency(Number(target.currentStock) || 0);
+      const nextQty = roundCurrency(prevQty + cleanQty);
+      const prevPurchased = roundCurrency(
+        Number(target.purchasedTotal ?? prevQty + (Number(target.usedTotal) || 0)) || 0
+      );
+      const nextPurchased = roundCurrency(prevPurchased + cleanQty);
+      const nextStockList = stockItemsRef.current.map((s) =>
+        s.id === stockItemId
+          ? {
+              ...s,
+              purchasedTotal: nextPurchased,
+              currentStock: nextQty,
+              unitCost,
+              updatedAt: nowIso,
+            }
+          : s
+      );
+      stockItemsRef.current = nextStockList;
+      setStockItems(nextStockList);
+
+      const logEntry: StockUsageLog = {
+        id: `stklog-${Date.now()}`,
+        stockItemId: target.id,
+        itemName: target.name,
+        category: target.category,
+        unit: target.unit,
+        unitCost,
+        totalValue: roundCurrency(cleanQty * unitCost),
+        type: 'add',
+        qty: cleanQty,
+        prevStock: prevQty,
+        newStock: nextQty,
+        reason: options?.supplierName?.trim() || 'Manual Stock Increase',
+        usageDate: options?.purchaseDate || nowIso.slice(0, 10),
+        createdAt: nowIso,
+      };
+      const nextLogs = [logEntry, ...usageLogsRef.current].slice(0, 500);
+      usageLogsRef.current = nextLogs;
+      setStockUsageLogs(nextLogs);
+      return true;
+    },
+    [addExpenseRecord]
+  );
+
+  const upsertStockItem: BillingContextValue['upsertStockItem'] = useCallback((input) => {
+    const nowIso = new Date().toISOString();
+    const cleanName = input.name.trim();
+    const existing = input.id
+      ? stockItemsRef.current.find((s) => s.id === input.id)
+      : stockItemsRef.current.find(
+          (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+
+    const resolvedImg = resolveStockItemImage(cleanName, input.category, input.image);
+
+    if (existing) {
+      const nextStockVal =
+        input.currentStock !== undefined
+          ? Math.max(0, roundCurrency(Number(input.currentStock) || 0))
+          : existing.currentStock;
+      const usedVal = Number(existing.usedTotal) || 0;
+      const updated: StockItem = {
+        ...existing,
+        name: cleanName || existing.name,
+        category: input.category || existing.category,
+        unit: input.unit || existing.unit,
+        currentStock: nextStockVal,
+        purchasedTotal: Math.max(
+          Number(existing.purchasedTotal) || 0,
+          roundCurrency(nextStockVal + usedVal)
+        ),
+        usedTotal: usedVal,
+        minStock:
+          input.minStock !== undefined
+            ? Math.max(0, roundCurrency(Number(input.minStock) || 0))
+            : existing.minStock,
+        unitCost:
+          input.unitCost !== undefined
+            ? Math.max(0, roundCurrency(Number(input.unitCost) || 0))
+            : existing.unitCost,
+        image: input.image !== undefined ? resolvedImg : existing.image,
+        updatedAt: nowIso,
+      };
+      const nextStockList = stockItemsRef.current.map((s) =>
+        s.id === existing.id ? updated : s
+      );
+      stockItemsRef.current = nextStockList;
+      setStockItems(nextStockList);
+      if (nextStockVal !== existing.currentStock) {
+        const logEntry: StockUsageLog = {
+          id: `stklog-${Date.now()}`,
+          stockItemId: updated.id,
+          itemName: updated.name,
+          category: updated.category,
+          unit: updated.unit,
+          unitCost: updated.unitCost,
+          type: 'adjust',
+          qty: Math.abs(roundCurrency(nextStockVal - existing.currentStock)),
+          prevStock: existing.currentStock,
+          newStock: nextStockVal,
+          reason: 'Stock updated manually',
+          createdAt: nowIso,
+        };
+        const nextLogs = [logEntry, ...usageLogsRef.current].slice(0, 500);
+        usageLogsRef.current = nextLogs;
+        setStockUsageLogs(nextLogs);
+      }
+      return updated;
+    }
+
+    const startStock = Math.max(0, roundCurrency(Number(input.currentStock) || 0));
+    const created: StockItem = {
+      id: `stk-${Date.now()}`,
+      name: cleanName,
+      category: input.category || 'Vegetables',
+      unit: input.unit || 'Kg',
+      purchasedTotal: startStock,
+      usedTotal: 0,
+      currentStock: startStock,
+      minStock: Math.max(0, roundCurrency(Number(input.minStock ?? 1) || 0)),
+      unitCost: Math.max(0, roundCurrency(Number(input.unitCost) || 0)),
+      image: resolvedImg,
+      updatedAt: nowIso,
+    };
+    const nextStockList = [created, ...stockItemsRef.current];
+    stockItemsRef.current = nextStockList;
+    setStockItems(nextStockList);
+    return created;
+  }, []);
+
+  const deleteStockItem = useCallback((stockItemId: string) => {
+    const nextStockList = stockItemsRef.current.filter((s) => s.id !== stockItemId);
+    stockItemsRef.current = nextStockList;
+    setStockItems(nextStockList);
+  }, []);
+
+  const clearAllStockData = useCallback(() => {
+    stockItemsRef.current = [];
+    setStockItems([]);
+    usageLogsRef.current = [];
+    setStockUsageLogs([]);
+  }, []);
+
   const value: BillingContextValue = {
     cart,
     addToCart,
@@ -3405,6 +4195,21 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     activeBillingTabId,
     switchBillingTab,
     removeBillingTabDraft,
+    stockItems,
+    expenses,
+    stockUsageLogs,
+    expenseCategories,
+    saveExpenseCategory,
+    deleteExpenseCategory,
+    resetExpenseCategories,
+    addExpenseRecord,
+    updateExpenseRecord,
+    deleteExpenseRecord,
+    deductStockItem,
+    restockStockItem,
+    upsertStockItem,
+    deleteStockItem,
+    clearAllStockData,
   };
 
   return <BillingContext.Provider value={value}>{children}</BillingContext.Provider>;

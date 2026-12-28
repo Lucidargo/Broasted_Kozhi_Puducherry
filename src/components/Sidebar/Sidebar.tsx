@@ -31,6 +31,10 @@ import {
   Ticket,
   Package,
   CheckCircle2,
+  Wallet,
+  ReceiptText,
+  BarChart3,
+  History,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
@@ -43,7 +47,7 @@ import {
   getHeldBillSentItems,
 } from '../../utils/tokenOrderUtils';
 import { calculateDiscount, roundCurrency } from '../../utils/paymentUtils';
-import type { TokenFilterMode, ViewId } from '../../types/billing';
+import type { ExpensesSubView, TokenFilterMode, ViewId } from '../../types/billing';
 
 const CATEGORY_ICONS: Record<string, ReactNode> = {
   'bk-starters': <Flame size={14} className="shrink-0" />,
@@ -72,6 +76,8 @@ interface SidebarProps {
   setActiveCategory: (catId: string) => void;
   activeTokenFilter?: TokenFilterMode;
   setActiveTokenFilter?: (filter: TokenFilterMode) => void;
+  activeExpensesTab?: ExpensesSubView;
+  setActiveExpensesTab?: (sub: ExpensesSubView) => void;
   onOpenInNewTab?: (view: ViewId) => void;
   onLogout?: () => void;
 }
@@ -92,12 +98,15 @@ export default function Sidebar({
   setActiveCategory,
   activeTokenFilter = 'all',
   setActiveTokenFilter,
+  activeExpensesTab = 'add-expense',
+  setActiveExpensesTab,
   onOpenInNewTab,
   onLogout,
 }: SidebarProps) {
-  const { categories, currentUser, heldBills, parcelConfig } = useBilling();
+  const { categories, currentUser, heldBills, parcelConfig, stockItems, expenses } = useBilling();
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
   const [tokenDropdownExpanded, setTokenDropdownExpanded] = useState(true);
+  const [expensesDropdownExpanded, setExpensesDropdownExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [showConfirmLogout, setShowConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -150,11 +159,52 @@ export default function Sidebar({
     { id: 'billing', label: 'Billing & POS', icon: Store, hasSub: true },
     { id: 'tokenization', label: 'Tokenization', icon: Ticket, hasSub: true },
     { id: 'orders', label: 'Live Orders', icon: ShoppingBag },
+    { id: 'expenses', label: 'Expenses Management', icon: Wallet, hasSub: true },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'menu', label: 'Menu & Inventory', icon: UtensilsCrossed },
     { id: 'staff', label: 'Staff Management', icon: Users },
     { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
   ];
+
+  const lowStockCount = stockItems.filter(
+    (it) => it.currentStock <= it.minStock
+  ).length;
+
+  const normalizedExpensesTab: ExpensesSubView =
+    activeExpensesTab === 'add-expense'
+      ? 'billing'
+      : activeExpensesTab === 'stock-overview'
+        ? 'billing'
+        : activeExpensesTab === 'expense-history'
+          ? 'history'
+          : activeExpensesTab || 'dashboard';
+
+  const EXPENSES_SUB_ITEMS: {
+    id: ExpensesSubView;
+    label: string;
+    icon: LucideIcon;
+    badge?: string;
+    badgeHighlight?: boolean;
+  }[] = [
+      {
+        id: 'dashboard',
+        label: 'Dashboard',
+        icon: BarChart3,
+      },
+      {
+        id: 'billing',
+        label: 'Billing',
+        icon: ReceiptText,
+        badge: lowStockCount > 0 ? `${lowStockCount} Low` : undefined,
+        badgeHighlight: lowStockCount > 0,
+      },
+      {
+        id: 'history',
+        label: 'History',
+        icon: History,
+        badge: expenses.length > 0 ? `${expenses.length}` : undefined,
+      },
+    ];
 
   const paidTokenCount = heldBills.filter((h) => getHeldBillPaidAmount(h) > 0).length;
   const notPaidTokenCount = heldBills.filter((h) => {
@@ -206,18 +256,30 @@ export default function Sidebar({
   const handleNavClick = (id: ViewId) => {
     if (id === 'tokenization' && activeView === 'tokenization') {
       setTokenDropdownExpanded((v) => !v);
+    } else if (id === 'expenses' && activeView === 'expenses') {
+      setExpensesDropdownExpanded((v) => !v);
     } else {
       setActiveView(id);
       if (id === 'billing') {
         setCategoriesExpanded(true);
       }
       setTokenDropdownExpanded(id === 'tokenization');
+      setExpensesDropdownExpanded(id === 'expenses');
     }
     const itemEl = navItemRefs.current[id];
     if (itemEl) {
       itemEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    if (id !== 'tokenization' && (isMobile || window.innerWidth < 768)) {
+    if (id !== 'tokenization' && id !== 'expenses' && (isMobile || window.innerWidth < 768)) {
+      onToggle?.();
+    }
+  };
+
+  const handleExpensesSubClick = (sub: ExpensesSubView) => {
+    setActiveExpensesTab?.(sub);
+    setActiveView('expenses');
+    setExpensesDropdownExpanded(true);
+    if (isMobile || window.innerWidth < 768) {
       onToggle?.();
     }
   };
@@ -417,6 +479,8 @@ export default function Sidebar({
               const showSub = showTextLabels && item.id === 'billing' && isActive && categoriesExpanded;
               const showTokenSub =
                 showTextLabels && item.id === 'tokenization' && isActive && tokenDropdownExpanded;
+              const showExpensesSub =
+                showTextLabels && item.id === 'expenses' && isActive && expensesDropdownExpanded;
 
               return (
                 <div key={item.id} className="relative px-2">
@@ -530,6 +594,8 @@ export default function Sidebar({
                             setCategoriesExpanded((v) => !v);
                           } else if (item.id === 'tokenization') {
                             setTokenDropdownExpanded((v) => !v);
+                          } else if (item.id === 'expenses') {
+                            setExpensesDropdownExpanded((v) => !v);
                           }
                         }}
                         className="relative z-10 mr-1.5 shrink-0 cursor-pointer"
@@ -538,9 +604,13 @@ export default function Sidebar({
                             ? categoriesExpanded
                               ? 'Collapse Categories'
                               : 'Expand Categories'
-                            : tokenDropdownExpanded
-                              ? 'Collapse Dine-In Tokens'
-                              : 'Expand Dine-In Tokens'
+                            : item.id === 'expenses'
+                              ? expensesDropdownExpanded
+                                ? 'Collapse Expenses'
+                                : 'Expand Expenses'
+                              : tokenDropdownExpanded
+                                ? 'Collapse Dine-In Tokens'
+                                : 'Expand Dine-In Tokens'
                         }
                       >
                         <ExpressiveShapeBadge
@@ -554,7 +624,9 @@ export default function Sidebar({
                               rotate:
                                 (item.id === 'billing'
                                   ? categoriesExpanded
-                                  : tokenDropdownExpanded)
+                                  : item.id === 'expenses'
+                                    ? expensesDropdownExpanded
+                                    : tokenDropdownExpanded)
                                   ? 0
                                   : -90,
                             }}
@@ -670,7 +742,121 @@ export default function Sidebar({
                                     className={`text-[9px] font-black px-1.5 py-0.2 rounded-full shrink-0 ${subActive
                                         ? 'bg-[#DC0914] text-white'
                                         : sub.badgeHighlight
-                                          ? 'bg-rose-100 text-[#DC0914] border border-rose-200'
+                                          ? 'bg-amber-400 text-[#5C3100]'
+                                          : 'text-gray-400 font-bold'
+                                      }`}
+                                  >
+                                    {sub.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <AnimatePresence initial={false}>
+                    {showExpensesSub && (
+                      <motion.div
+                        key="expenses-submenu"
+                        initial={{ height: 0, opacity: 0, y: -3 }}
+                        animate={{ height: 'auto', opacity: 1, y: 0 }}
+                        exit={{ height: 0, opacity: 0, y: -3 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden mt-1 rounded-xl bg-[#FFF8F9] border border-rose-200/75 p-1.5 shadow-[0_4px_14px_rgba(220,9,20,0.06)]"
+                      >
+                        <div className="flex items-center justify-between px-1.5 pb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-rose-200/75 shadow-2xs text-[9px] font-black uppercase tracking-[0.12em] text-[#DC0914]">
+                            Expenses Hub
+                          </span>
+                        </div>
+
+                        <div className="relative pl-5 space-y-0.5 pb-1">
+                          {EXPENSES_SUB_ITEMS.map((sub, idx) => {
+                            const SubIcon = sub.icon;
+                            const subActive =
+                              activeView === 'expenses' && normalizedExpensesTab === sub.id;
+                            const hasLineBelow = idx < EXPENSES_SUB_ITEMS.length - 1;
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => handleExpensesSubClick(sub.id)}
+                                className={`group/sub relative w-full flex items-center gap-2 px-2 py-1 rounded-lg text-[12.5px] transition-all duration-200 cursor-pointer ${subActive
+                                    ? 'bg-[#FFF2F3] border border-rose-200 text-[#DC0914] font-extrabold shadow-2xs'
+                                    : 'border border-transparent text-[#4A3033] font-semibold hover:text-[#DC0914] hover:bg-rose-50/70'
+                                  }`}
+                              >
+                                <svg
+                                  aria-hidden="true"
+                                  viewBox="0 0 18 28"
+                                  className="pointer-events-none absolute -left-[15px] -top-[3px] w-[16px] h-[34px] overflow-visible"
+                                >
+                                  {hasLineBelow && (
+                                    <line
+                                      x1="2"
+                                      y1="0"
+                                      x2="2"
+                                      y2="28"
+                                      stroke="#E2D2D5"
+                                      strokeWidth="1.15"
+                                      strokeDasharray="3 2.5"
+                                    />
+                                  )}
+                                  <motion.path
+                                    d="M 2,0 Q 2,14 14,14"
+                                    fill="none"
+                                    stroke={subActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={subActive ? '1.65' : '1.2'}
+                                    strokeDasharray={subActive ? '3 2' : undefined}
+                                    animate={
+                                      subActive
+                                        ? { strokeDashoffset: [0, -10] }
+                                        : undefined
+                                    }
+                                    transition={
+                                      subActive
+                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
+                                        : undefined
+                                    }
+                                  />
+                                  <motion.path
+                                    d="M 10,10.5 L 14.5,14 L 10,17.5"
+                                    fill="none"
+                                    stroke={subActive ? '#DC0914' : '#D4C2C5'}
+                                    strokeWidth={subActive ? '1.75' : '1.2'}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    animate={subActive ? { x: [0, 1.5, 0] } : undefined}
+                                    transition={
+                                      subActive
+                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
+                                        : undefined
+                                    }
+                                  />
+                                </svg>
+
+                                <ExpressiveShapeBadge
+                                  shape={dailyShape}
+                                  active={subActive}
+                                  rotateWhenActive
+                                  ringPulse={subActive}
+                                  size="xs"
+                                >
+                                  <SubIcon size={11.5} strokeWidth={2.4} />
+                                </ExpressiveShapeBadge>
+
+                                <span className="truncate flex-1 text-left">
+                                  {sub.label}
+                                </span>
+                                {sub.badge && (
+                                  <span
+                                    className={`text-[9px] font-black px-1.5 py-0.2 rounded-full shrink-0 ${subActive
+                                        ? 'bg-[#DC0914] text-white'
+                                        : sub.badgeHighlight
+                                          ? 'bg-amber-400 text-[#5C3100]'
                                           : 'text-gray-400 font-bold'
                                       }`}
                                   >

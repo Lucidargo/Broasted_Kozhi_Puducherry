@@ -315,14 +315,27 @@ export default function ItemsGrid({
     menuCategories.find((c) => c.id === activeCategory) ||
     menuCategories[0] || { id: 'menu', name: 'Menu', items: [] };
 
-  const isSearching = query.trim().length > 0;
+  const trimmedQuery = query.trim().toLowerCase();
+  const isSearching = trimmedQuery.length > 0;
+  const comboSearchResults = useMemo(() => {
+    if (!isSearching) return [];
+    return activeCombos.filter((combo) => {
+      if (combo.name.toLowerCase().includes(trimmedQuery)) return true;
+      return (combo.items || []).some(
+        (it) =>
+          it.name.toLowerCase().includes(trimmedQuery) ||
+          (it.variant ? it.variant.toLowerCase().includes(trimmedQuery) : false)
+      );
+    });
+  }, [activeCombos, isSearching, trimmedQuery]);
   const searchResults = isSearching
     ? menuCategories.flatMap((cat) =>
         cat.items
-          .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
+          .filter((item) => item.name.toLowerCase().includes(trimmedQuery))
           .map((item) => ({ ...item, categoryName: cat.name }))
       )
     : [];
+  const totalSearchMatches = comboSearchResults.length + searchResults.length;
 
   const scrollCats = (dir: number) => {
     catScrollRef.current?.scrollBy({ left: dir * 180, behavior: 'smooth' });
@@ -453,8 +466,8 @@ export default function ItemsGrid({
 
             {isSearching && (
               <p className="text-[11px] text-bk-charcoal/50 mt-1 px-1 animate-fadeSlideUp">
-                {searchResults.length > 0
-                  ? `${searchResults.length} item${searchResults.length !== 1 ? 's' : ''} found`
+                {totalSearchMatches > 0
+                  ? `${totalSearchMatches} match${totalSearchMatches !== 1 ? 'es' : ''} found`
                   : 'No items found'}
               </p>
             )}
@@ -669,39 +682,71 @@ export default function ItemsGrid({
         style={{ minHeight: 0 }}
       >
         {isSearching ? (
-          searchResults.length > 0 ? (
+          totalSearchMatches > 0 ? (
             <>
-              <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-bk-red to-bk-gold" />
-                  <h2 className="text-xs sm:text-sm font-extrabold text-bk-charcoal/70 uppercase tracking-widest">
-                    Search Results — {searchResults.length} item{searchResults.length !== 1 ? 's' : ''}
-                  </h2>
+              {comboSearchResults.length > 0 && (
+                <div className="bg-gradient-to-r from-[#FFF5F7] via-white to-[#FFF8EC] border border-rose-200/80 rounded-[7px] p-3 shadow-xs mb-4 animate-fadeSlideUp">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-[#DC0914]" />
+                      <span className="text-xs font-black uppercase tracking-wider text-gray-900">
+                        Matching Combo Offers
+                      </span>
+                      <span className="text-[10px] font-black bg-[#DC0914] text-white px-2 py-0.5 rounded-[5px]">
+                        {comboSearchResults.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-stretch gap-3 overflow-x-auto pt-1 pb-1.5">
+                    {comboSearchResults.map((combo) => (
+                      <ComboOfferCard
+                        key={combo.id}
+                        combo={combo}
+                        itemImageMap={itemImageMap}
+                        isAdding={addingComboId === combo.id}
+                        onAddCombo={handleAddComboWithProgress}
+                      />
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                <GridColsToggle gridCols={gridCols} onChange={handleSetGridCols} />
-              </div>
+              {searchResults.length > 0 && (
+                <>
+                  <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-bk-red to-bk-gold" />
+                      <h2 className="text-xs sm:text-sm font-extrabold text-bk-charcoal/70 uppercase tracking-widest">
+                        Search Results — {searchResults.length} item{searchResults.length !== 1 ? 's' : ''}
+                      </h2>
+                    </div>
 
-              <div key={gridAnimKey} className={gridClass}>
-                {searchResults.map((item, idx) => (
-                  <ItemCard
-                    key={item.id}
-                    item={item}
-                    onAdd={guardedAddToCart}
-                    sub={item.categoryName}
-                    gridCols={gridCols}
-                    index={idx}
-                    inCartQty={cartQtyByItemId[item.id] || 0}
-                    pricingModes={pricingModes}
-                  />
-                ))}
-              </div>
+                    <GridColsToggle gridCols={gridCols} onChange={handleSetGridCols} />
+                  </div>
+
+                  <div key={gridAnimKey} className={gridClass}>
+                    {searchResults.map((item, idx) => (
+                      <ItemCard
+                        key={item.id}
+                        item={item}
+                        onAdd={guardedAddToCart}
+                        sub={item.categoryName}
+                        gridCols={gridCols}
+                        index={idx}
+                        inCartQty={cartQtyByItemId[item.id] || 0}
+                        pricingModes={pricingModes}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           ) : (
             <div className="flex flex-col items-center justify-center h-48 animate-fadeSlideUp">
               <span className="text-4xl mb-3">🔍</span>
               <p className="text-bk-charcoal/40 font-medium">
-                No items match &quot;<span className="text-bk-red">{query}</span>&quot;
+                No items or combos match &quot;<span className="text-bk-red">{query}</span>&quot;
               </p>
             </div>
           )
@@ -882,15 +927,20 @@ function ItemCard({
                 : 'h-36 rounded-2xl'
             }`}
           >
-            <img
-              src={item.image}
-              alt={item.name}
-              loading="eager"
-              decoding="async"
-              className={`w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out ${
-                isOutOfStock ? 'grayscale' : ''
-              }`}
-            />
+            <div
+              className="w-full h-full animate-image-focus"
+              style={{ animationDelay: `${Math.min(index * 28, 180)}ms` }}
+            >
+              <img
+                src={item.image}
+                alt={item.name}
+                loading="eager"
+                decoding="async"
+                className={`w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out ${
+                  isOutOfStock ? 'grayscale' : ''
+                }`}
+              />
+            </div>
             <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-70 group-hover:opacity-45 transition-opacity duration-300 pointer-events-none" />
 
             {sub && (

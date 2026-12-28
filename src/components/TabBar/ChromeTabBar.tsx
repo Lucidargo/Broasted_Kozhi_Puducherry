@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Compass,
   Ticket,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
@@ -49,6 +50,11 @@ const VIEW_META: Record<
     label: 'Live Orders',
     icon: ShoppingBag,
     accentClass: 'text-rose-600',
+  },
+  expenses: {
+    label: 'Expenses',
+    icon: Wallet,
+    accentClass: 'text-[#DC0914]',
   },
   insights: {
     label: 'Insights',
