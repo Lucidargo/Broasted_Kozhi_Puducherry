@@ -596,7 +596,33 @@ ipcMain.handle('import-data-backup', async () => {
   }
 });
 
-// ── Auto Updater Handlers ──
+// ── Auto Updater Helpers & Handlers ──
+function isNewerSemver(remoteVer, currentVer) {
+  if (!remoteVer || !currentVer) return false;
+  const rParts = String(remoteVer).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const cParts = String(currentVer).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(rParts.length, cParts.length);
+  for (let i = 0; i < len; i++) {
+    const r = rParts[i] || 0;
+    const c = cParts[i] || 0;
+    if (r > c) return true;
+    if (r < c) return false;
+  }
+  return false;
+}
+
+function formatReleaseNotesText(notes) {
+  if (!notes) return 'Performance improvements and updates.';
+  if (Array.isArray(notes)) {
+    const joined = notes
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.note || ''))
+      .filter(Boolean)
+      .join('\n');
+    return joined.replace(/<[^>]+>/g, '').trim() || 'Performance improvements and updates.';
+  }
+  return String(notes).replace(/<[^>]+>/g, '').trim() || 'Performance improvements and updates.';
+}
+
 ipcMain.handle('get-app-version', () => app.getVersion());
 
 ipcMain.handle('check-for-updates', async () => {
@@ -604,18 +630,18 @@ ipcMain.handle('check-for-updates', async () => {
     if (!app.isPackaged) {
       return {
         available: false,
-        version: '1.2.0',
+        version: app.getVersion(),
         releaseNotes: 'Running in development mode.'
       };
     }
     const result = await autoUpdater.checkForUpdates();
     const currentVersion = app.getVersion();
     const remoteVersion = result?.updateInfo?.version;
-    const available = !!remoteVersion && remoteVersion !== currentVersion;
+    const available = isNewerSemver(remoteVersion, currentVersion);
     return {
       available,
       version: remoteVersion || currentVersion,
-      releaseNotes: result?.updateInfo?.releaseNotes || 'Performance improvements and security updates.'
+      releaseNotes: formatReleaseNotesText(result?.updateInfo?.releaseNotes)
     };
   } catch (err) {
     console.log('Update check error:', err.message);
@@ -623,28 +649,29 @@ ipcMain.handle('check-for-updates', async () => {
   }
 });
 
-ipcMain.handle('start-download-update', (event) => {
+ipcMain.handle('start-download-update', async () => {
   if (!app.isPackaged) {
-    // Simulated smooth progress for dev / demonstration
     let progress = 0;
     const interval = setInterval(() => {
       progress += 10;
       if (progress >= 100) {
         progress = 100;
         clearInterval(interval);
-        if (mainWindow) mainWindow.webContents.send('update-downloaded', { version: '1.1.0' });
+        if (mainWindow) mainWindow.webContents.send('update-downloaded', { version: app.getVersion() });
       } else {
         if (mainWindow) mainWindow.webContents.send('update-progress', { percent: progress, bytesPerSecond: 2097152 });
       }
-    }, 400);
+    }, 350);
     return { success: true };
   }
 
   try {
-    autoUpdater.downloadUpdate();
+    await autoUpdater.downloadUpdate();
     return { success: true };
   } catch (err) {
-    return { success: false, error: err.message };
+    const msg = err?.message || 'Download failed';
+    if (mainWindow) mainWindow.webContents.send('update-error', msg);
+    return { success: false, error: msg };
   }
 });
 
@@ -654,7 +681,10 @@ ipcMain.handle('restart-and-install', () => {
     app.exit(0);
     return;
   }
-  autoUpdater.quitAndInstall(false, true);
+  // isSilent = true (no setup wizard), isForceRunAfter = true (reopen updated app automatically)
+  setImmediate(() => {
+    autoUpdater.quitAndInstall(true, true);
+  });
 });
 
 autoUpdater.on('download-progress', (progressObj) => {

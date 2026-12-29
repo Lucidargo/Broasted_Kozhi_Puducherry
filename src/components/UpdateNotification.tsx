@@ -10,6 +10,7 @@ export default function UpdateNotification() {
   const [checking, setChecking] = useState(false);
 
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isInstalling, setIsInstalling] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [isReadyToRestart, setIsReadyToRestart] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -17,7 +18,7 @@ export default function UpdateNotification() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; right: number }>({ top: 64, right: 16 });
-  const [installedVersion, setInstalledVersion] = useState('1.0.12');
+  const [installedVersion, setInstalledVersion] = useState('1.0.13');
 
   const updatePopoverPosition = useCallback(() => {
     if (!dropdownRef.current) return;
@@ -36,7 +37,7 @@ export default function UpdateNotification() {
     }
   }, []);
 
-  const checkUpdates = useCallback(async () => {
+  const checkUpdates = useCallback(async (showNetworkError = false) => {
     setChecking(true);
     setErrorMessage('');
     if (window.electronAPI?.checkForUpdates) {
@@ -47,22 +48,28 @@ export default function UpdateNotification() {
           setUpdateInfo(res);
         } else {
           setUpdateAvailable(false);
+          if (showNetworkError && res?.error) {
+            setErrorMessage(res.error);
+          }
         }
       } catch (err) {
         console.warn('Update check error:', err);
+        if (showNetworkError) {
+          setErrorMessage(err instanceof Error ? err.message : 'Unable to check for updates.');
+        }
       } finally {
         setChecking(false);
       }
     } else {
       setTimeout(() => {
         setChecking(false);
-      }, 800);
+      }, 600);
     }
   }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      checkUpdates();
+      checkUpdates(false);
     }, 0);
     return () => clearTimeout(t);
   }, [checkUpdates]);
@@ -142,6 +149,8 @@ export default function UpdateNotification() {
   };
 
   const handleRestart = () => {
+    if (isInstalling) return;
+    setIsInstalling(true);
     if (window.electronAPI?.restartAndInstall) {
       window.electronAPI.restartAndInstall();
     } else {
@@ -233,9 +242,11 @@ export default function UpdateNotification() {
                   <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
                     <CheckCircle2 size={24} className="animate-bounce" />
                   </div>
-                  <h5 className="font-extrabold text-sm text-emerald-900">Update Installed &amp; Ready!</h5>
-                  <p className="text-xs text-emerald-700">
-                    Restart the software now to apply version v{updateInfo?.version || '1.2.0'} changes.
+                  <h5 className="font-extrabold text-sm text-emerald-900">
+                    Update Downloaded &amp; Ready!
+                  </h5>
+                  <p className="text-xs text-emerald-700 leading-relaxed">
+                    Click Restart &amp; Install to silently apply v{updateInfo?.version || 'latest'} and automatically reopen. Please finish any active bill first.
                   </p>
                 </div>
               ) : isDownloading ? (
@@ -289,10 +300,11 @@ export default function UpdateNotification() {
               {isReadyToRestart ? (
                 <button
                   onClick={handleRestart}
-                  className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-md transition active:scale-95"
+                  disabled={isInstalling}
+                  className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-70 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-md transition active:scale-95 cursor-pointer"
                 >
-                  <RefreshCw size={14} className="animate-spin" />
-                  <span>Restart &amp; Install Now</span>
+                  <RefreshCw size={14} className={isInstalling ? 'animate-spin' : ''} />
+                  <span>{isInstalling ? 'Installing & Reopening...' : 'Restart & Install Now'}</span>
                 </button>
               ) : isDownloading ? (
                 <button
@@ -305,17 +317,17 @@ export default function UpdateNotification() {
               ) : updateAvailable ? (
                 <button
                   onClick={handleStartUpdate}
-                  className="w-full flex items-center justify-center gap-2 bg-bk-red hover:bg-bk-red-dark text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-md transition active:scale-95 group"
+                  className="w-full flex items-center justify-center gap-2 bg-bk-red hover:bg-bk-red-dark text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-md transition active:scale-95 group cursor-pointer"
                 >
                   <Download size={14} className="group-hover:translate-y-0.5 transition" />
-                  <span>Update Now</span>
+                  <span>Download Update v{updateInfo?.version}</span>
                   <ArrowRight size={14} className="group-hover:translate-x-0.5 transition" />
                 </button>
               ) : (
                 <button
-                  onClick={checkUpdates}
+                  onClick={() => checkUpdates(true)}
                   disabled={checking}
-                  className="w-full flex items-center justify-center gap-2 bg-[#282828] hover:bg-black text-white font-extrabold text-xs py-2.5 px-4 rounded-xl transition active:scale-95"
+                  className="w-full flex items-center justify-center gap-2 bg-[#282828] hover:bg-black text-white font-extrabold text-xs py-2.5 px-4 rounded-xl transition active:scale-95 cursor-pointer"
                 >
                   <RefreshCw size={14} className={checking ? 'animate-spin' : ''} />
                   <span>{checking ? 'Checking GitHub...' : 'Check GitHub Updates'}</span>
