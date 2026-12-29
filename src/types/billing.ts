@@ -129,6 +129,8 @@ export interface TabBillDraft {
   cart: CartItem[];
   customerName: string;
   customerPhone: string;
+  deliveryAddress?: string;
+  deliveryChargeOverride?: number | null;
   paymentMode: string;
   splitDraft: SplitDraft;
   discountDraft: DiscountDraft;
@@ -198,7 +200,7 @@ export interface SplitDraft {
   value: string;
 }
 
-export type OrderType = 'dine-in' | 'take-away';
+export type OrderType = 'dine-in' | 'take-away' | 'home-delivery';
 
 export interface DiningTable {
   id: string;
@@ -210,6 +212,10 @@ export interface ParcelConfig {
   enabled: boolean;
   singleItemCharge: number;
   multiItemCharge: number;
+  deliveryEnabled?: boolean;
+  homeDeliveryCharge?: number;
+  freeDeliveryAbove?: number;
+  deliveryIncludeParcel?: boolean;
 }
 
 export type HeldTableStatus =
@@ -257,6 +263,8 @@ export interface Order {
   discountType?: 'amount' | 'percent' | string | null;
   discountValue?: number;
   parcelCharge?: number;
+  deliveryCharge?: number;
+  deliveryAddress?: string;
   orderType?: OrderType;
   guestType?: TokenGuestType;
   tableId?: string;
@@ -310,6 +318,8 @@ export interface FinalizeOrderMeta {
   tableName?: string | null;
   tokenNo?: number | null;
   parcelCharge?: number;
+  deliveryCharge?: number;
+  deliveryAddress?: string;
 }
 
 export interface StoreSettings {
@@ -433,6 +443,11 @@ export interface BillingContextValue {
   clearCart: () => void;
   cartSubtotal: number;
   parcelCharge: number;
+  deliveryCharge: number;
+  deliveryAddress: string;
+  setDeliveryAddress: Dispatch<SetStateAction<string>>;
+  deliveryChargeOverride: number | null;
+  setDeliveryChargeOverride: Dispatch<SetStateAction<number | null>>;
   cartTotal: number;
   cartCount: number;
   orderType: OrderType;
@@ -492,6 +507,7 @@ export interface BillingContextValue {
   startAddingExtraToToken: (heldId: string) => void;
   startNewPosDineInToken: () => void;
   startNewPosTakeAwayOrder: () => void;
+  startNewPosHomeDeliveryOrder: () => void;
   cancelAddingExtraToToken: () => void;
   holdPosDineInOrder: (printMiniBill?: boolean) => Order | null;
   payPosExtraItems: (meta: FinalizeOrderMeta) => Order | null;

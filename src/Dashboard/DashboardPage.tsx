@@ -139,7 +139,7 @@ export default function DashboardPage({
       : FILTER_OPTIONS.find((f) => f.id === timeFilter)?.label || timeFilter;
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-gradient-to-br from-[#FFFBF5] via-[#FFF4EE] to-[#FFF0F3]">
+    <div className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-gradient-to-br from-[#FFFDFC] via-[#FFF4F6] to-[#FFEBEF]">
       {/* ── Top Executive Header Bar ── */}
       <div className="bg-white/95 backdrop-blur-sm px-3 sm:px-5 py-2.5 sm:py-3 border-b border-bk-gold/25 flex flex-wrap items-center justify-between gap-2.5 shrink-0 sticky top-0 z-30">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -322,10 +322,6 @@ export default function DashboardPage({
             />
           </div>
         </div>
-
-        <p className="text-center text-[11px] text-gray-400 pb-2">
-          © {now.getFullYear()} Brosted Kozhi · Villianur, Pondicherry · 605110
-        </p>
       </div>
     </div>
   );

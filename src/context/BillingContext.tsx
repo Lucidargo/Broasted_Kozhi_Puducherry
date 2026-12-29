@@ -91,6 +91,10 @@ const DEFAULT_PARCEL_CONFIG: ParcelConfig = {
   enabled: true,
   singleItemCharge: 10,
   multiItemCharge: 20,
+  deliveryEnabled: true,
+  homeDeliveryCharge: 30,
+  freeDeliveryAbove: 0,
+  deliveryIncludeParcel: false,
 };
 
 function buildTokenPaymentSummary(
@@ -482,6 +486,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const [customerName, setCustomerNameState] = useState('');
   const [customerPhone, setCustomerPhoneState] = useState('');
+  const [deliveryAddress, setDeliveryAddressState] = useState('');
+  const [deliveryChargeOverride, setDeliveryChargeOverrideState] = useState<number | null>(null);
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({ source: null, value: '' });
   const [discountDraft, setDiscountDraft] = useState<DiscountDraft>({ type: 'amount', value: '' });
@@ -491,7 +497,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const [orderType, setOrderTypeState] = useState<OrderType>(() => {
     try {
-      return localStorage.getItem(ORDER_TYPE_KEY) === 'take-away' ? 'take-away' : 'dine-in';
+      const saved = localStorage.getItem(ORDER_TYPE_KEY);
+      if (saved === 'take-away' || saved === 'home-delivery') return saved;
+      return 'dine-in';
     } catch {
       return 'dine-in';
     }
@@ -555,6 +563,14 @@ export function BillingProvider({ children }: { children: ReactNode }) {
             multiItemCharge: Number.isFinite(Number(parsed.multiItemCharge))
               ? Math.max(0, Number(parsed.multiItemCharge))
               : 20,
+            deliveryEnabled: parsed.deliveryEnabled !== false,
+            homeDeliveryCharge: Number.isFinite(Number(parsed.homeDeliveryCharge))
+              ? Math.max(0, Number(parsed.homeDeliveryCharge))
+              : 30,
+            freeDeliveryAbove: Number.isFinite(Number(parsed.freeDeliveryAbove))
+              ? Math.max(0, Number(parsed.freeDeliveryAbove))
+              : 0,
+            deliveryIncludeParcel: Boolean(parsed.deliveryIncludeParcel),
           };
         }
       }
@@ -586,6 +602,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     orderType,
     customerName,
     customerPhone,
+    deliveryAddress,
+    deliveryChargeOverride,
     selectedTableId,
     activeTokenNo,
     addingExtraTokenId,
@@ -605,6 +623,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       orderType,
       customerName,
       customerPhone,
+      deliveryAddress,
+      deliveryChargeOverride,
       selectedTableId,
       activeTokenNo,
       addingExtraTokenId,
@@ -622,6 +642,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     orderType,
     customerName,
     customerPhone,
+    deliveryAddress,
+    deliveryChargeOverride,
     selectedTableId,
     activeTokenNo,
     addingExtraTokenId,
@@ -640,6 +662,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       cart: prevCart.map((c) => ({ ...c })),
       customerName: prevMeta.customerName,
       customerPhone: prevMeta.customerPhone,
+      deliveryAddress: prevMeta.deliveryAddress,
+      deliveryChargeOverride: prevMeta.deliveryChargeOverride,
       paymentMode: prevMeta.paymentMode,
       splitDraft: { ...splitDraftRef.current },
       discountDraft: { ...prevMeta.discountDraft },
@@ -653,7 +677,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
     const defaultOrderType: OrderType = (() => {
       try {
-        return localStorage.getItem(ORDER_TYPE_KEY) === 'take-away' ? 'take-away' : 'dine-in';
+        const saved = localStorage.getItem(ORDER_TYPE_KEY);
+        if (saved === 'take-away' || saved === 'home-delivery') return saved;
+        return 'dine-in';
       } catch {
         return 'dine-in';
       }
@@ -663,6 +689,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       cart: [],
       customerName: '',
       customerPhone: '',
+      deliveryAddress: '',
+      deliveryChargeOverride: null,
       paymentMode: 'Cash',
       splitDraft: { source: null, value: '' },
       discountDraft: { type: 'amount', value: '' },
@@ -688,6 +716,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           cart: [],
           customerName: '',
           customerPhone: '',
+          deliveryAddress: '',
+          deliveryChargeOverride: null,
           paymentMode: 'Cash',
           splitDraft: { source: null, value: '' },
           discountDraft: { type: 'amount', value: '' },
@@ -711,6 +741,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       orderType: nextDraft.orderType,
       customerName: nextDraft.customerName,
       customerPhone: nextDraft.customerPhone,
+      deliveryAddress: nextDraft.deliveryAddress || '',
+      deliveryChargeOverride: nextDraft.deliveryChargeOverride ?? null,
       selectedTableId: nextDraft.selectedTableId,
       activeTokenNo: nextDraft.activeTokenNo,
       addingExtraTokenId: nextDraft.addingExtraTokenId ?? null,
@@ -723,6 +755,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setCart(nextCart);
     setCustomerNameState(nextDraft.customerName);
     setCustomerPhoneState(nextDraft.customerPhone);
+    setDeliveryAddressState(nextDraft.deliveryAddress || '');
+    setDeliveryChargeOverrideState(nextDraft.deliveryChargeOverride ?? null);
     setPaymentMode(nextDraft.paymentMode);
     setSplitDraft({ ...nextDraft.splitDraft });
     setDiscountDraft({ ...nextDraft.discountDraft });
@@ -777,6 +811,25 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setDeliveryAddress: Dispatch<SetStateAction<string>> = useCallback((nextOrUpdater) => {
+    setDeliveryAddressState((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      dineInMetaRef.current.deliveryAddress = next;
+      return next;
+    });
+  }, []);
+
+  const setDeliveryChargeOverride: Dispatch<SetStateAction<number | null>> = useCallback(
+    (nextOrUpdater) => {
+      setDeliveryChargeOverrideState((prev) => {
+        const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+        dineInMetaRef.current.deliveryChargeOverride = next;
+        return next;
+      });
+    },
+    []
+  );
+
   const setOrderType = useCallback(
     (nextOrUpdater: OrderType | ((prev: OrderType) => OrderType)) => {
       setOrderTypeState((prev) => {
@@ -787,7 +840,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         } catch {
           // ignore
         }
-        if (next === 'take-away') {
+        if (next === 'take-away' || next === 'home-delivery') {
           setSelectedTableIdState(null);
           setActiveTokenNo(null);
           dineInMetaRef.current.selectedTableId = null;
@@ -838,6 +891,14 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         patch.multiItemCharge !== undefined
           ? Math.max(0, roundCurrency(patch.multiItemCharge))
           : prev.multiItemCharge,
+      homeDeliveryCharge:
+        patch.homeDeliveryCharge !== undefined
+          ? Math.max(0, roundCurrency(patch.homeDeliveryCharge))
+          : prev.homeDeliveryCharge ?? 30,
+      freeDeliveryAbove:
+        patch.freeDeliveryAbove !== undefined
+          ? Math.max(0, roundCurrency(patch.freeDeliveryAbove))
+          : prev.freeDeliveryAbove ?? 0,
     }));
   }, []);
 
@@ -892,12 +953,22 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const startEditOrder = useCallback((order: Order) => {
     if (!order) return;
     setEditingOrder(order);
-    setOrderTypeState(order.orderType === 'take-away' ? 'take-away' : 'dine-in');
+    const resolvedEditType: OrderType =
+      order.orderType === 'home-delivery'
+        ? 'home-delivery'
+        : order.orderType === 'take-away'
+        ? 'take-away'
+        : 'dine-in';
+    setOrderTypeState(resolvedEditType);
     setSelectedTableId(order.tableId || null);
     setActiveTokenNo(order.tokenNo ?? null);
     setCart((order.items || []).map((it) => ({ ...it })));
     setCustomerName(order.customerName || '');
     setCustomerPhone(order.customerPhone || '');
+    setDeliveryAddress(order.deliveryAddress || '');
+    setDeliveryChargeOverride(
+      resolvedEditType === 'home-delivery' ? roundCurrency(Number(order.deliveryCharge ?? 0)) : null
+    );
     const mode = order.paymentMode || 'Cash';
     setPaymentMode(mode);
     if (mode === SPLIT_PAYMENT_MODE && order.paymentSplit) {
@@ -922,7 +993,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setDiscountDraft({ type: 'amount', value: '' });
     }
     setIsCartOpen(true);
-  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
+  }, [setCustomerName, setCustomerPhone, setDeliveryAddress, setDeliveryChargeOverride, setSelectedTableId]);
 
   const cancelEditOrder = useCallback(() => {
     setEditingOrder(null);
@@ -1317,7 +1388,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.14',
+      version: '1.0.15',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,
@@ -1800,6 +1871,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setCart([]);
     setCustomerName('');
     setCustomerPhone('');
+    setDeliveryAddress('');
+    setDeliveryChargeOverride(null);
     setSplitDraft({ source: null, value: '' });
     setDiscountDraft({ type: 'amount', value: '' });
     setSelectedTableId(null);
@@ -1807,7 +1880,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setAddingExtraTokenIdState(null);
     dineInMetaRef.current.activeTokenNo = null;
     dineInMetaRef.current.addingExtraTokenId = null;
-  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
+  }, [setCustomerName, setCustomerPhone, setDeliveryAddress, setDeliveryChargeOverride, setSelectedTableId]);
 
   const discardPosDraft = useCallback(() => {
     const meta = dineInMetaRef.current;
@@ -1816,6 +1889,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
+      setDeliveryAddress('');
+      setDeliveryChargeOverride(null);
       setSplitDraft({ source: null, value: '' });
       setDiscountDraft({ type: 'amount', value: '' });
       setSelectedTableId(null);
@@ -1841,6 +1916,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setCart([]);
     setCustomerName('');
     setCustomerPhone('');
+    setDeliveryAddress('');
+    setDeliveryChargeOverride(null);
     setSplitDraft({ source: null, value: '' });
     setDiscountDraft({ type: 'amount', value: '' });
     setSelectedTableId(null);
@@ -1848,7 +1925,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     setAddingExtraTokenIdState(null);
     dineInMetaRef.current.activeTokenNo = null;
     dineInMetaRef.current.addingExtraTokenId = null;
-  }, [setCustomerName, setCustomerPhone, setSelectedTableId]);
+  }, [setCustomerName, setCustomerPhone, setDeliveryAddress, setDeliveryChargeOverride, setSelectedTableId]);
 
   const allocateNextTokenNo = useCallback(() => {
     return getNextTokenNo(orders, heldBills);
@@ -1937,14 +2014,27 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     (nextMode: OrderType) => {
       if (nextMode === orderType) return;
       if (cart.length === 0) {
-        if (nextMode === 'take-away') {
+        if (nextMode === 'take-away' || nextMode === 'home-delivery') {
           setCustomerName('');
           setCustomerPhone('');
+          setDeliveryAddress('');
+          setDeliveryChargeOverride(null);
         }
         setOrderType(nextMode);
         return;
       }
-      if (orderType === 'dine-in' && nextMode === 'take-away') {
+      if (
+        (orderType === 'take-away' || orderType === 'home-delivery') &&
+        (nextMode === 'take-away' || nextMode === 'home-delivery')
+      ) {
+        // Direct switch between Take Away and Home Delivery keeps current items intact
+        if (nextMode === 'take-away') {
+          setDeliveryChargeOverride(null);
+        }
+        setOrderType(nextMode);
+        return;
+      }
+      if (orderType === 'dine-in' && (nextMode === 'take-away' || nextMode === 'home-delivery')) {
         const meta = dineInMetaRef.current;
         const currentHeld = heldBillsRef.current;
         const matchedHeld =
@@ -1962,7 +2052,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         );
 
         if (!isCommittedToken) {
-          // Draft items picked on Dine-In before Hold/Pay move directly to Take Away
+          // Draft items picked on Dine-In before Hold/Pay move directly to Take Away / Home Delivery
           // and must not leave an orphan token inside Tokenization.
           if (matchedHeld) {
             const nextHeldList = currentHeld.filter((h) => h.id !== matchedHeld.id);
@@ -1971,7 +2061,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           }
           dineInMetaRef.current = {
             ...dineInMetaRef.current,
-            orderType: 'take-away',
+            orderType: nextMode,
             selectedTableId: null,
             activeTokenNo: null,
             addingExtraTokenId: null,
@@ -1979,31 +2069,45 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           setSelectedTableIdState(null);
           setActiveTokenNo(null);
           setAddingExtraTokenIdState(null);
-          setOrderType('take-away');
+          setOrderType(nextMode);
           return;
         }
 
-        // Committed Dine-In token stays safely in Tokenization; start a fresh 0-item Take-Away bill.
+        // Committed Dine-In token stays safely in Tokenization; start a fresh 0-item bill.
         cartRef.current = [];
         dineInMetaRef.current.activeTokenNo = null;
         dineInMetaRef.current.addingExtraTokenId = null;
         dineInMetaRef.current.selectedTableId = null;
         dineInMetaRef.current.customerName = '';
         dineInMetaRef.current.customerPhone = '';
+        dineInMetaRef.current.deliveryAddress = '';
+        dineInMetaRef.current.deliveryChargeOverride = null;
         setCart([]);
         setCustomerName('');
         setCustomerPhone('');
+        setDeliveryAddress('');
+        setDeliveryChargeOverride(null);
         resetPaymentDraft();
         setSelectedTableId(null);
         setActiveTokenNo(null);
         setAddingExtraTokenIdState(null);
-        setOrderType('take-away');
+        setOrderType(nextMode);
         setIsCartOpen(false);
         return;
       }
       setPendingModeSwitch(nextMode);
     },
-    [orderType, cart.length, resetPaymentDraft, setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]
+    [
+      orderType,
+      cart.length,
+      resetPaymentDraft,
+      setCustomerName,
+      setCustomerPhone,
+      setDeliveryAddress,
+      setDeliveryChargeOverride,
+      setOrderType,
+      setSelectedTableId,
+    ]
   );
 
   const convertHeldToTakeAway = useCallback(
@@ -2125,6 +2229,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         setCart([]);
         setCustomerName('');
         setCustomerPhone('');
+        setDeliveryAddress('');
+        setDeliveryChargeOverride(null);
         resetPaymentDraft();
         setSelectedTableId(null);
         setActiveTokenNo(null);
@@ -2133,8 +2239,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (decision === 'keep-items') {
-        if (targetMode === 'take-away') {
+        if (targetMode === 'take-away' || targetMode === 'home-delivery') {
           convertHeldToTakeAway();
+          setOrderType(targetMode);
           return;
         }
         moveTakeAwayToDineIn();
@@ -2148,6 +2255,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       resetPaymentDraft,
       setCustomerName,
       setCustomerPhone,
+      setDeliveryAddress,
+      setDeliveryChargeOverride,
       setOrderType,
       setSelectedTableId,
     ]
@@ -2339,11 +2448,29 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const cartSubtotal = roundCurrency(cart.reduce((sum, c) => sum + c.unitPrice * c.qty, 0));
   const cartCount = cart.reduce((sum, c) => sum + c.qty, 0);
   const parcelCharge =
-    orderType === 'take-away' && parcelConfig.enabled && cartCount > 0
+    (orderType === 'take-away' ||
+      (orderType === 'home-delivery' && Boolean(parcelConfig.deliveryIncludeParcel))) &&
+    parcelConfig.enabled &&
+    cartCount > 0
       ? roundCurrency(cartCount === 1 ? parcelConfig.singleItemCharge : parcelConfig.multiItemCharge)
       : 0;
   const discountSummary = calculateDiscount(cartSubtotal, discountDraft);
-  const cartTotal = roundCurrency(Math.max(0, discountSummary.netTotal + parcelCharge));
+  const autoDeliveryCharge =
+    orderType === 'home-delivery' && cartCount > 0 && parcelConfig.deliveryEnabled !== false
+      ? Number(parcelConfig.freeDeliveryAbove || 0) > 0 &&
+        discountSummary.netTotal >= Number(parcelConfig.freeDeliveryAbove || 0)
+        ? 0
+        : roundCurrency(Number(parcelConfig.homeDeliveryCharge ?? 30))
+      : 0;
+  const deliveryCharge =
+    orderType === 'home-delivery' && cartCount > 0
+      ? deliveryChargeOverride !== null && deliveryChargeOverride !== undefined
+        ? roundCurrency(Math.max(0, deliveryChargeOverride))
+        : autoDeliveryCharge
+      : 0;
+  const cartTotal = roundCurrency(
+    Math.max(0, discountSummary.netTotal + parcelCharge + deliveryCharge)
+  );
 
   const finalizeOrder = useCallback(
     ({
@@ -2357,16 +2484,29 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       tableName: metaTableName,
       tokenNo: metaTokenNo,
       parcelCharge: metaParcelCharge,
+      deliveryCharge: metaDeliveryCharge,
+      deliveryAddress: metaDeliveryAddress,
     }: FinalizeOrderMeta): Order => {
       const now = new Date();
       const resolvedMode = nextMode || 'Cash';
       const resolvedOrderType: OrderType = metaOrderType || orderType;
       const resolvedParcel =
-        resolvedOrderType === 'take-away'
+        resolvedOrderType === 'take-away' ||
+        (resolvedOrderType === 'home-delivery' && Boolean(parcelConfig.deliveryIncludeParcel))
           ? roundCurrency(metaParcelCharge ?? parcelCharge)
           : 0;
+      const resolvedDelivery =
+        resolvedOrderType === 'home-delivery'
+          ? roundCurrency(metaDeliveryCharge ?? deliveryCharge)
+          : 0;
+      const resolvedDeliveryAddress =
+        resolvedOrderType === 'home-delivery'
+          ? (metaDeliveryAddress ?? deliveryAddress ?? '').trim()
+          : '';
       const resolvedDiscount = calculateDiscount(cartSubtotal, discount || discountDraft);
-      const finalTotal = roundCurrency(Math.max(0, resolvedDiscount.netTotal + resolvedParcel));
+      const finalTotal = roundCurrency(
+        Math.max(0, resolvedDiscount.netTotal + resolvedParcel + resolvedDelivery)
+      );
       const resolvedTableId =
         resolvedOrderType === 'dine-in' ? (metaTableId ?? selectedTableId ?? undefined) : undefined;
       const resolvedTableName =
@@ -2413,6 +2553,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
           discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
           discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
           parcelCharge: resolvedParcel,
+          deliveryCharge: resolvedDelivery,
+          deliveryAddress: resolvedDeliveryAddress || undefined,
           orderType: resolvedOrderType,
           tableId: resolvedTableId,
           tableName: resolvedTableName,
@@ -2433,12 +2575,17 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       const resolvedToken =
         metaTokenNo ??
         activeTokenNo ??
-        (resolvedOrderType === 'take-away'
+        (resolvedOrderType === 'take-away' || resolvedOrderType === 'home-delivery'
           ? getNextTokenNo(orders, heldBillsRef.current)
           : parseInvoiceNo(invoiceNo)?.seq ?? getNextTokenNo(orders, heldBillsRef.current));
       const clonedItems = cart.map((c) => ({ ...c }));
       const resolvedGuestName =
-        cName?.trim() || (resolvedOrderType === 'dine-in' ? `Token ${resolvedToken} Guest` : 'Walk-in Customer');
+        cName?.trim() ||
+        (resolvedOrderType === 'dine-in'
+          ? `Token ${resolvedToken} Guest`
+          : resolvedOrderType === 'home-delivery'
+          ? 'Delivery Customer'
+          : 'Walk-in Customer');
       const resolvedGuestPhone = cPhone?.trim() || '';
 
       if (resolvedOrderType === 'dine-in') {
@@ -2542,6 +2689,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         discountType: resolvedDiscount.amount > 0 ? resolvedDiscount.type : null,
         discountValue: resolvedDiscount.amount > 0 ? resolvedDiscount.rate : 0,
         parcelCharge: resolvedParcel,
+        deliveryCharge: resolvedDelivery,
+        deliveryAddress: resolvedDeliveryAddress || undefined,
         orderType: resolvedOrderType,
         tableId: resolvedTableId,
         tableName: resolvedTableName,
@@ -2568,6 +2717,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       editingOrder,
       orderType,
       parcelCharge,
+      deliveryCharge,
+      deliveryAddress,
+      parcelConfig.deliveryIncludeParcel,
       selectedTableId,
       tables,
       activeTokenNo,
@@ -3314,7 +3466,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   );
 
   const resetPosForMode = useCallback(
-    (mode: 'dine-in' | 'take-away') => {
+    (mode: OrderType) => {
       cartRef.current = [];
       dineInMetaRef.current = {
         ...dineInMetaRef.current,
@@ -3325,6 +3477,8 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         addingExtraTokenId: null,
         customerName: '',
         customerPhone: '',
+        deliveryAddress: '',
+        deliveryChargeOverride: null,
         paymentMode: 'Cash',
         discountDraft: { type: 'amount', value: '' },
       };
@@ -3337,12 +3491,14 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
+      setDeliveryAddress('');
+      setDeliveryChargeOverride(null);
       setPaymentMode('Cash');
       setDiscountDraft({ type: 'amount', value: '' });
       setSplitDraft({ source: null, value: '' });
       setIsCartOpen(false);
     },
-    [setCustomerName, setCustomerPhone, setOrderType, setSelectedTableId]
+    [setCustomerName, setCustomerPhone, setDeliveryAddress, setDeliveryChargeOverride, setOrderType, setSelectedTableId]
   );
 
   const startNewPosDineInToken = useCallback(
@@ -3352,6 +3508,11 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
   const startNewPosTakeAwayOrder = useCallback(
     () => resetPosForMode('take-away'),
+    [resetPosForMode]
+  );
+
+  const startNewPosHomeDeliveryOrder = useCallback(
+    () => resetPosForMode('home-delivery'),
     [resetPosForMode]
   );
 
@@ -4084,6 +4245,11 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     clearCart,
     cartSubtotal,
     parcelCharge,
+    deliveryCharge,
+    deliveryAddress,
+    setDeliveryAddress,
+    deliveryChargeOverride,
+    setDeliveryChargeOverride,
     cartTotal,
     cartCount,
     orderType,
@@ -4124,6 +4290,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     startAddingExtraToToken,
     startNewPosDineInToken,
     startNewPosTakeAwayOrder,
+    startNewPosHomeDeliveryOrder,
     cancelAddingExtraToToken,
     holdPosDineInOrder,
     payPosExtraItems,

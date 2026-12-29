@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Wallet,
+  PieChart,
   ArrowRight,
   CreditCard,
   Banknote,
@@ -251,17 +251,40 @@ export default function PaymentBreakdown({
             openModal();
           }
         }}
-        className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-bk-gold/25 hover:border-rose-300 hover:shadow-md transition-all duration-300 animate-fadeSlideUp w-full flex flex-col justify-between cursor-pointer text-left"
+        className="relative bg-white rounded-2xl shadow-sm border border-rose-100 hover:border-rose-300 hover:shadow-md transition-all duration-300 animate-fadeSlideUp w-full flex flex-col justify-between cursor-pointer text-left overflow-hidden"
         style={{ animationDelay: '220ms' }}
       >
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-rose-50 text-[#DC0914] border border-rose-200/70 flex items-center justify-center shrink-0">
-              <Wallet size={14} />
+        {/* Curved Crimson Header Banner */}
+        <div className="relative bg-gradient-to-r from-[#EA1D2A] via-[#CF0A17] to-[#9E040F] px-4 py-3 text-white flex items-center justify-between gap-2 overflow-hidden">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 420 76"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          >
+            <path
+              d="M170,76 C245,20 330,14 420,56 L420,76 Z"
+              fill="#FFFFFF"
+              fillOpacity="0.14"
+            />
+            <path
+              d="M250,76 C315,28 370,16 420,6 L420,76 Z"
+              fill="#FFFFFF"
+              fillOpacity="0.09"
+            />
+          </svg>
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <PieChart size={15.5} className="text-white" />
             </div>
-            <h3 className="font-extrabold text-bk-charcoal text-sm sm:text-base">
-              Payment Breakdown
-            </h3>
+            <div className="min-w-0">
+              <h3 className="font-black text-white text-[14.5px] leading-tight truncate">
+                Payment Breakdown
+              </h3>
+              <p className="text-[10px] text-rose-100 font-semibold truncate">
+                Payment method distribution
+              </p>
+            </div>
           </div>
 
           <button
@@ -270,19 +293,33 @@ export default function PaymentBreakdown({
               e.stopPropagation();
               openModal();
             }}
-            className="text-[11px] font-bold text-gray-600 hover:text-[#DC0914] bg-bk-cream hover:bg-rose-50 border border-bk-gold/30 hover:border-rose-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0"
+            className="relative z-10 text-[11px] font-extrabold text-[#CF0A17] bg-white hover:bg-rose-50 px-3 py-1 rounded-full shadow-xs transition flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>View Details</span>
             <ArrowRight size={11} />
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-4 my-auto">
+        <div className="relative p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row items-center gap-4 my-auto">
+          {/* Subtle decorative stacked gold coins accent (bottom-left) */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 64 52"
+            className="pointer-events-none hidden sm:block absolute bottom-1.5 left-2 w-10 h-8 opacity-90"
+          >
+            <ellipse cx="20" cy="42" rx="14" ry="5" fill="#D97706" />
+            <ellipse cx="20" cy="39" rx="14" ry="5" fill="#FBBF24" />
+            <ellipse cx="20" cy="35" rx="14" ry="5" fill="#D97706" />
+            <ellipse cx="20" cy="32" rx="14" ry="5" fill="#FDE68A" />
+            <ellipse cx="38" cy="45" rx="11" ry="4" fill="#B45309" />
+            <ellipse cx="38" cy="42" rx="11" ry="4" fill="#FBBF24" />
+            <ellipse cx="38" cy="38" rx="11" ry="4" fill="#FDE68A" />
+          </svg>
           <svg
             width={116}
             height={116}
             viewBox="0 0 116 116"
-            className="shrink-0"
+            className="relative z-10 shrink-0"
             onMouseLeave={() => setHoveredKey(null)}
           >
             {totalMetric === 0 ? (

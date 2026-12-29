@@ -4,7 +4,7 @@ import {
   Trash2, Minus, Plus, ReceiptText, X,
   ShoppingCart, ArrowRight, Pencil, Phone, User, Check, AlertCircle, ChevronDown, ChevronUp,
   Banknote, Smartphone, CreditCard, RotateCcw, CheckCircle2, Tag, Percent, LayoutGrid, Rows3,
-  UtensilsCrossed, Package, Printer, Clock,
+  UtensilsCrossed, Package, Bike, MapPin, Printer, Clock,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
 import {
@@ -49,6 +49,10 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
     setCustomerName,
     customerPhone,
     setCustomerPhone,
+    deliveryAddress,
+    setDeliveryAddress,
+    deliveryChargeOverride,
+    setDeliveryChargeOverride,
     paymentMode,
     setPaymentMode,
     splitDraft,
@@ -70,6 +74,8 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
     selectedTableId,
     activeTokenNo,
     parcelCharge,
+    deliveryCharge,
+    parcelConfig,
     addingExtraToken,
     cancelAddingExtraToToken,
     holdPosDineInOrder,
@@ -535,7 +541,12 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
       tableId: orderType === 'dine-in' ? selectedTableId : null,
       tableName: orderType === 'dine-in' ? activeTable?.name || null : null,
       tokenNo: orderType === 'dine-in' ? activeTokenNo : null,
-      parcelCharge: orderType === 'take-away' ? parcelCharge : 0,
+      parcelCharge:
+        orderType === 'take-away' || (orderType === 'home-delivery' && parcelCharge > 0)
+          ? parcelCharge
+          : 0,
+      deliveryCharge: orderType === 'home-delivery' ? deliveryCharge : 0,
+      deliveryAddress: orderType === 'home-delivery' ? deliveryAddress.trim() : '',
     };
 
     setIsProceeding(true);
@@ -545,6 +556,8 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
         const extraOrder = payPosExtraItems(snapshot);
         setCustomerName('');
         setCustomerPhone('');
+        setDeliveryAddress('');
+        setDeliveryChargeOverride(null);
         resetPaymentDraft();
         setSplitWarning('');
         setShowCheckoutDetails(true);
@@ -558,6 +571,8 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
       onGenerateInvoice(snapshot);
       setCustomerName('');
       setCustomerPhone('');
+      setDeliveryAddress('');
+      setDeliveryChargeOverride(null);
       resetPaymentDraft();
       setSplitWarning('');
       setShowCheckoutDetails(true);
@@ -633,10 +648,45 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
           )}
         </>
       )}
-      {orderType === 'take-away' && parcelCharge > 0 && (
+      {parcelCharge > 0 && (
         <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-amber-700 font-bold animate-fadeSlideUp">
           <span className="truncate">Parcel Charge</span>
           <span className="tabular-nums shrink-0">+₹{formatShortAmount(parcelCharge)}</span>
+        </div>
+      )}
+      {orderType === 'home-delivery' && cartCount > 0 && (
+        <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] text-orange-700 font-bold animate-fadeSlideUp">
+          <span className="flex items-center gap-1 min-w-0 truncate">
+            <Bike size={11.5} className="shrink-0" />
+            <span className="truncate">Delivery Charge</span>
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <input
+              type="number"
+              min={0}
+              value={deliveryChargeOverride !== null ? deliveryChargeOverride : deliveryCharge}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  setDeliveryChargeOverride(0);
+                } else {
+                  setDeliveryChargeOverride(Math.max(0, Number(raw) || 0));
+                }
+              }}
+              aria-label="Home delivery charge"
+              className="w-14 px-1.5 py-0.5 rounded-md bg-white/95 border border-orange-300 text-right text-[11px] font-black text-orange-950 tabular-nums outline-none focus:border-[#DC0914]"
+            />
+            {deliveryChargeOverride !== null && (
+              <button
+                type="button"
+                onClick={() => setDeliveryChargeOverride(null)}
+                title={`Reset to Auto Delivery (₹${parcelConfig.homeDeliveryCharge ?? 30})`}
+                className="text-[9.5px] font-black px-1.5 py-0.5 rounded bg-orange-100 hover:bg-orange-200 text-orange-900 cursor-pointer"
+              >
+                Auto
+              </button>
+            )}
+          </div>
         </div>
       )}
       {hasDiscount && (
@@ -891,13 +941,14 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
           </div>
         </div>
 
-        {/* Order Mode (Dine In / Take Away) & Hold Table Strip */}
+        {/* Order Mode (Dine In / Take Away / Home Delivery) & Hold Table Strip */}
         <div className="px-4 py-2 bg-white/95 border-b border-rose-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="inline-flex items-center bg-rose-50/90 border border-rose-200/80 rounded-full p-0.5 gap-0.5">
             {(
               [
                 { id: 'dine-in', label: 'Dine In', icon: UtensilsCrossed },
                 { id: 'take-away', label: 'Take Away', icon: Package },
+                { id: 'home-delivery', label: 'Delivery', icon: Bike },
               ] as const
             ).map((mode) => {
               const Icon = mode.icon;
@@ -907,7 +958,7 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
                   key={mode.id}
                   type="button"
                   onClick={() => requestOrderTypeSwitch(mode.id)}
-                  className={`relative px-3 py-1 rounded-full text-[11px] font-extrabold transition-colors flex items-center gap-1 cursor-pointer ${
+                  className={`relative px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors flex items-center gap-1 cursor-pointer ${
                     isActive ? 'text-white' : 'text-gray-700 hover:text-[#DC0914]'
                   }`}
                 >
@@ -947,6 +998,29 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
                 >
                   <Package size={11} />
                   <span>Move to Parcel</span>
+                </button>
+              )}
+            </div>
+          ) : orderType === 'home-delivery' ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-orange-50 text-orange-950 border border-orange-300">
+                <Bike size={11} className="text-[#DC0914]" />
+                <span>
+                  {deliveryCharge > 0 ? `Delivery +₹${deliveryCharge}` : 'Free Delivery'}
+                </span>
+                <span className="text-[10px] font-black text-[#DC0914]">
+                  · #{nextTokenNo}
+                </span>
+              </div>
+              {cartCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => requestOrderTypeSwitch('take-away')}
+                  title="Switch to counter Take-Away Parcel"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-black bg-amber-50 hover:bg-amber-500 text-amber-900 hover:text-white border border-amber-300 transition cursor-pointer active:scale-95"
+                >
+                  <Package size={11} />
+                  <span>Take Away</span>
                 </button>
               )}
             </div>
@@ -1668,6 +1742,22 @@ export default function CartPanel({ onGenerateInvoice, onPreviewOrder }: CartPan
                           </div>
                         )}
                       </div>
+
+                      {orderType === 'home-delivery' && (
+                        <div className="relative flex items-center animate-fadeSlideUp">
+                          <MapPin
+                            size={12.5}
+                            className="absolute left-3 text-[#DC0914] pointer-events-none shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={deliveryAddress}
+                            onChange={(e) => setDeliveryAddress(e.target.value)}
+                            placeholder="Delivery Address / Landmark"
+                            className="w-full h-[34px] text-xs border border-orange-200 focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 rounded-full pl-8 pr-3 outline-none transition bg-orange-50/40 font-semibold shadow-2xs"
+                          />
+                        </div>
+                      )}
                     </div>
 
                     {isNameMismatch && existingCustomerForPhone && (

@@ -81,9 +81,15 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
   const miniHeaderTag = order.miniBillHeaderTag ? String(order.miniBillHeaderTag) : '';
   const tokenNo = order.tokenNo ?? parseInvoiceNo(order.invoiceNo)?.seq ?? order.invoiceNo;
   const parcelAmt =
-    order.orderType === 'take-away' ? Number(order.parcelCharge || 0) : 0;
+    order.orderType === 'take-away' || order.orderType === 'home-delivery'
+      ? Number(order.parcelCharge || 0)
+      : 0;
+  const deliveryAmt =
+    order.orderType === 'home-delivery' ? Number(order.deliveryCharge || 0) : 0;
   const orderModeText = order.billTitle
     ? String(order.billTitle)
+    : order.orderType === 'home-delivery'
+    ? 'Home Delivery'
     : order.orderType === 'take-away'
     ? 'Take Away · Parcel'
     : order.tableName && order.tableName !== 'Dine In'
@@ -331,30 +337,40 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               </svg>
             </div>
 
-            <div className="flex justify-between items-end gap-3 pt-2 pb-2.5 border-b-[1.5px] border-black text-black">
-              <div className="text-left min-w-0">
-                <p className="text-[11px] font-bold text-black leading-tight">Billed to</p>
-                <p className="text-[13px] font-black text-black leading-tight mt-0.5 truncate">
-                  {order.customerName || 'Walk-in Customer'}
-                </p>
+            <div className="pt-2 pb-2.5 border-b-[1.5px] border-black text-black space-y-1.5">
+              <div className="flex justify-between items-start gap-3">
+                <div className="text-left min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-black leading-tight">Billed to</p>
+                  <p className="text-[13px] font-black text-black leading-snug mt-0.5 break-words">
+                    {order.customerName || 'Walk-in Customer'}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  {order.customerPhone ? (
+                    <>
+                      <p className="text-[11px] font-bold text-black leading-tight">Phone</p>
+                      <p className="text-[13px] font-black text-black leading-tight mt-0.5 tabular-nums">
+                        {order.customerPhone}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[11px] font-bold text-black leading-tight">Payment</p>
+                      <p className="text-[13px] font-black text-black leading-tight mt-0.5">
+                        {order.paymentMode}
+                      </p>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="text-right shrink-0">
-                {order.customerPhone ? (
-                  <>
-                    <p className="text-[11px] font-bold text-black leading-tight">Phone</p>
-                    <p className="text-[13px] font-black text-black leading-tight mt-0.5 tabular-nums">
-                      {order.customerPhone}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[11px] font-bold text-black leading-tight">Payment</p>
-                    <p className="text-[13px] font-black text-black leading-tight mt-0.5">
-                      {order.paymentMode}
-                    </p>
-                  </>
-                )}
-              </div>
+              {order.deliveryAddress && (
+                <div className="text-left pt-1 border-t border-dashed border-black/35">
+                  <p className="text-[10.5px] font-bold text-black leading-tight">Address</p>
+                  <p className="text-[11.5px] font-extrabold text-black leading-snug mt-0.5 break-words [overflow-wrap:anywhere]">
+                    {order.deliveryAddress}
+                  </p>
+                </div>
+              )}
             </div>
 
             <table className="w-full text-black mt-1 border-collapse">
@@ -435,6 +451,12 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
                   <span className="tabular-nums">+{curr}{parcelAmt.toFixed(2)}</span>
                 </div>
               )}
+              {deliveryAmt > 0 && (
+                <div className="flex justify-between items-center font-extrabold text-black">
+                  <span className="font-bold">Delivery Charge</span>
+                  <span className="tabular-nums">+{curr}{deliveryAmt.toFixed(2)}</span>
+                </div>
+              )}
             </div>
 
             <div className="invoice-total-row mt-2.5 py-2 border-t-[1.5px] border-b-[1.5px] border-black space-y-1 text-black">
@@ -448,13 +470,13 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
                   <span className="tabular-nums">{curr}{paidBeforeAmt.toFixed(2)}</span>
                 </div>
               )}
-              {hasExplicitPayNow && (
+              {hasExplicitPayNow && payNowAmt > 0 && (
                 <div className="flex justify-between items-center text-sm font-black">
                   <span>{isPaidOrder && paidBeforeAmt <= 0 ? 'PAID' : 'Pay now'}</span>
                   <span className="tabular-nums">{curr}{payNowAmt.toFixed(2)}</span>
                 </div>
               )}
-              {(balanceDueAmt > 0 || (hasExplicitPayNow && paidBeforeAmt > 0)) && (
+              {balanceDueAmt > 0 && (
                 <div className="flex justify-between items-center text-xs font-extrabold">
                   <span>Balance</span>
                   <span className="tabular-nums">{curr}{balanceDueAmt.toFixed(2)}</span>
@@ -494,7 +516,11 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               <div className="text-right min-w-0 flex-1 space-y-0.5">
                 <div className="flex justify-end">
                   <span className="inline-block border border-black rounded px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wide text-black whitespace-nowrap leading-none">
-                    {order.orderType === 'take-away' ? 'Take Away' : 'Dine In'}
+                    {order.orderType === 'home-delivery'
+                      ? 'Home Delivery'
+                      : order.orderType === 'take-away'
+                      ? 'Take Away'
+                      : 'Dine In'}
                     {miniHeaderTag ? ` · ${miniHeaderTag}` : ''}
                   </span>
                 </div>

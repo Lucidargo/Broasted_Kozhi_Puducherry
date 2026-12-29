@@ -177,9 +177,15 @@ export function buildThermalReceiptHtml({
   const miniTotalQty = miniItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   const tokenNo = activeOrder.tokenNo ?? parseInvoiceNo(activeOrder.invoiceNo)?.seq ?? activeOrder.invoiceNo;
   const parcelAmt =
-    activeOrder.orderType === 'take-away' ? Number(activeOrder.parcelCharge || 0) : 0;
+    activeOrder.orderType === 'take-away' || activeOrder.orderType === 'home-delivery'
+      ? Number(activeOrder.parcelCharge || 0)
+      : 0;
+  const deliveryAmt =
+    activeOrder.orderType === 'home-delivery' ? Number(activeOrder.deliveryCharge || 0) : 0;
   const orderModeText = activeOrder.billTitle
     ? String(activeOrder.billTitle)
+    : activeOrder.orderType === 'home-delivery'
+    ? 'Home Delivery'
     : activeOrder.orderType === 'take-away'
     ? 'Take Away · Parcel'
     : activeOrder.tableName && activeOrder.tableName !== 'Dine In'
@@ -676,11 +682,11 @@ export function buildThermalReceiptHtml({
 
     <table class="cust-table">
       <tr>
-        <td style="width: 55%; text-align: left;">
+        <td style="width: 58%; text-align: left; vertical-align: top;">
           <div class="meta-label">Billed to</div>
-          <div class="meta-val">${escapeHtml(activeOrder.customerName || 'Walk-in Customer')}</div>
+          <div class="meta-val" style="word-break: break-word; overflow-wrap: anywhere;">${escapeHtml(activeOrder.customerName || 'Walk-in Customer')}</div>
         </td>
-        <td style="width: 45%; text-align: right;">
+        <td style="width: 42%; text-align: right; vertical-align: top;">
           ${
             activeOrder.customerPhone
               ? `<div class="meta-label">Phone</div><div class="meta-val tabular">${escapeHtml(activeOrder.customerPhone)}</div>`
@@ -688,6 +694,16 @@ export function buildThermalReceiptHtml({
           }
         </td>
       </tr>
+      ${
+        activeOrder.deliveryAddress
+          ? `<tr>
+               <td colspan="2" style="text-align: left; padding-top: 1.2mm;">
+                 <div class="meta-label">Address</div>
+                 <div style="font-size: 10px; font-weight: 800; color: #000000; margin-top: 0.3mm; line-height: 1.28; word-break: break-word; overflow-wrap: anywhere;">${escapeHtml(activeOrder.deliveryAddress)}</div>
+               </td>
+             </tr>`
+          : ''
+      }
     </table>
 
     <table class="items-table">
@@ -750,6 +766,14 @@ export function buildThermalReceiptHtml({
                </tr>`
             : ''
         }
+        ${
+          deliveryAmt > 0
+            ? `<tr>
+                 <td class="summary-label">Delivery Charge</td>
+                 <td class="summary-val tabular">+${escapeHtml(curr)}${deliveryAmt.toFixed(2)}</td>
+               </tr>`
+            : ''
+        }
       </table>
     </div>
 
@@ -768,7 +792,7 @@ export function buildThermalReceiptHtml({
             : ''
         }
         ${
-          hasExplicitPayNow
+          hasExplicitPayNow && payNowAmt > 0
             ? `<tr>
                  <td style="text-align: left; font-size: 12.5px; font-weight: 900; padding-top: 0.8mm;">${
                    isPaidOrder && paidBefore <= 0 ? 'PAID' : 'Pay now'
@@ -778,7 +802,7 @@ export function buildThermalReceiptHtml({
             : ''
         }
         ${
-          balanceDueAmt > 0 || (hasExplicitPayNow && paidBefore > 0)
+          balanceDueAmt > 0
             ? `<tr>
                  <td style="text-align: left; font-size: 11px; font-weight: 800; padding-top: 0.6mm;">Balance</td>
                  <td style="text-align: right; font-size: 11px; font-weight: 900; padding-top: 0.6mm;" class="tabular">${escapeHtml(curr)}${balanceDueAmt.toFixed(2)}</td>
@@ -805,7 +829,11 @@ export function buildThermalReceiptHtml({
         <td style="text-align: right; vertical-align: middle; padding-bottom: 1.4mm;">
           <div style="margin-bottom: 0.5mm;">
             <span style="display: inline-block; border: 1.3px solid #000000; border-radius: 1.2mm; padding: 0.3mm 1.5mm; font-size: 8px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #000000; white-space: nowrap;">${escapeHtml(
-              activeOrder.orderType === 'take-away' ? 'Take Away' : 'Dine In'
+              activeOrder.orderType === 'home-delivery'
+                ? 'Home Delivery'
+                : activeOrder.orderType === 'take-away'
+                ? 'Take Away'
+                : 'Dine In'
             )}${miniHeaderTag ? ` · ${escapeHtml(miniHeaderTag)}` : ''}</span>
           </div>
           <div style="font-size: 11px; font-weight: 900; color: #000000; line-height: 1.15;">${escapeHtml(

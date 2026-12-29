@@ -16,6 +16,7 @@ import {
   Eye,
   UtensilsCrossed,
   Package,
+  Bike,
   Ticket,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
@@ -30,6 +31,7 @@ import type {
   MenuCategory,
   MenuItem,
   Order,
+  OrderType,
   PricingMode,
 } from '../types/billing';
 
@@ -207,6 +209,7 @@ export default function ItemsGrid({
     orderType,
     requestOrderTypeSwitch,
     parcelCharge,
+    deliveryCharge,
     parcelConfig,
     activeTokenNo,
     heldBills,
@@ -254,7 +257,7 @@ export default function ItemsGrid({
     return map;
   }, [categories]);
 
-  const handleSelectOrderMode = (mode: 'dine-in' | 'take-away') => {
+  const handleSelectOrderMode = (mode: OrderType) => {
     if (mode === orderType) return;
     requestOrderTypeSwitch(mode);
   };
@@ -474,12 +477,13 @@ export default function ItemsGrid({
           </div>
           </div>
 
-          {/* Dine In / Take Away Motion Toggle right beside Search bar */}
+          {/* Dine In / Take Away / Home Delivery Motion Toggle right beside Search bar */}
           <div className="inline-flex items-center bg-rose-50/95 border border-rose-200/80 rounded-full p-0.5 gap-0.5 shadow-2xs shrink-0">
             {(
               [
                 { id: 'dine-in', label: 'Dine In', icon: UtensilsCrossed },
                 { id: 'take-away', label: 'Take Away', icon: Package },
+                { id: 'home-delivery', label: 'Delivery', icon: Bike },
               ] as const
             ).map((mode) => {
               const Icon = mode.icon;
@@ -507,7 +511,7 @@ export default function ItemsGrid({
             })}
           </div>
 
-          {/* Take-Away Parcel Indicator (clicks open Takeaway Parcel settings inside Tokenization) */}
+          {/* Take-Away Parcel Indicator */}
           {orderType === 'take-away' && (
             <button
               type="button"
@@ -527,6 +531,35 @@ export default function ItemsGrid({
               ) : (
                 <span>Off</span>
               )}
+            </button>
+          )}
+
+          {/* Home Delivery Charge Indicator */}
+          {orderType === 'home-delivery' && (
+            <button
+              type="button"
+              onClick={onOpenParcelConfig}
+              title={
+                parcelConfig.deliveryEnabled !== false
+                  ? `Home Delivery Fee: ₹${parcelConfig.homeDeliveryCharge ?? 30}${
+                      Number(parcelConfig.freeDeliveryAbove || 0) > 0
+                        ? ` (Free ≥ ₹${parcelConfig.freeDeliveryAbove})`
+                        : ''
+                    } (click to configure)`
+                  : 'Home Delivery fee is Off (click to configure)'
+              }
+              className="relative inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-950 text-[11px] font-extrabold cursor-pointer transition active:scale-95"
+            >
+              <Bike size={14} className="text-[#DC0914]" />
+              <span className="tabular-nums">
+                {cartCount > 0
+                  ? deliveryCharge > 0
+                    ? `+₹${deliveryCharge}`
+                    : 'Free'
+                  : parcelConfig.deliveryEnabled !== false
+                  ? `+₹${parcelConfig.homeDeliveryCharge ?? 30}`
+                  : 'Free'}
+              </span>
             </button>
           )}
 
@@ -555,12 +588,14 @@ export default function ItemsGrid({
               title={
                 orderType === 'take-away'
                   ? `Take-Away Token #${nextTokenNo}${cartCount > 0 ? ' (click to view order)' : ''}`
+                  : orderType === 'home-delivery'
+                  ? `Home Delivery Token #${nextTokenNo}${cartCount > 0 ? ' (click to view order)' : ''}`
                   : isLiveRunningToken
                   ? `Active Dine-In Token #${displayDineInTokenNo} (click to view order)`
                   : `Next Dine-In Token will be #${displayDineInTokenNo}`
               }
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-black shrink-0 transition animate-fadeSlideUp ${
-                orderType === 'take-away'
+                orderType === 'take-away' || orderType === 'home-delivery'
                   ? 'bg-gradient-to-r from-[#FFF0C2] via-[#FFE596] to-[#FFD56B] text-[#1B1717] border-[#E8A800] shadow-[0_4px_14px_rgba(220,9,20,0.18)] ring-2 ring-rose-300/80'
                   : isLiveRunningToken
                   ? 'bg-gradient-to-r from-[#FFF0C2] to-[#FFE29A] text-[#1B1717] border-amber-400 shadow-[0_4px_12px_rgba(234,179,8,0.28)] ring-2 ring-rose-200/70'
@@ -572,12 +607,14 @@ export default function ItemsGrid({
                 className="shrink-0 text-[#C81020]"
               />
               <span className="whitespace-nowrap tabular-nums">
-                Token #{orderType === 'take-away' ? nextTokenNo : displayDineInTokenNo}
+                Token #{orderType === 'take-away' || orderType === 'home-delivery' ? nextTokenNo : displayDineInTokenNo}
               </span>
-              {(orderType === 'take-away' ? cartCount > 0 : isLiveRunningToken) && (
+              {(orderType === 'take-away' || orderType === 'home-delivery' ? cartCount > 0 : isLiveRunningToken) && (
                 <span
                   className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
-                    orderType === 'take-away' ? 'bg-[#C81020]' : 'bg-emerald-600'
+                    orderType === 'take-away' || orderType === 'home-delivery'
+                      ? 'bg-[#C81020]'
+                      : 'bg-emerald-600'
                   }`}
                 />
               )}

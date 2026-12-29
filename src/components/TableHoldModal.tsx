@@ -134,7 +134,9 @@ export default function TableHoldModal() {
                   {pendingModeSwitch === 'dine-in' ? (
                     <>
                       <UtensilsCrossed size={14} className="text-emerald-700 shrink-0" />
-                      <span>Move Parcel Order to Dine-In Table (Select Guest &amp; Table)</span>
+                      <span>
+                        Move {orderType === 'home-delivery' ? 'Delivery' : 'Parcel'} Order to Dine-In
+                      </span>
                     </>
                   ) : (
                     <>
@@ -149,7 +151,12 @@ export default function TableHoldModal() {
                   onClick={() => resolveModeSwitch('cancel')}
                   className="w-full py-2 text-xs font-bold text-gray-500 hover:text-gray-800 cursor-pointer transition"
                 >
-                  Cancel &amp; Stay on {orderType === 'dine-in' ? 'Dine In' : 'Take Away'}
+                  Cancel &amp; Stay on{' '}
+                  {orderType === 'dine-in'
+                    ? 'Dine In'
+                    : orderType === 'home-delivery'
+                    ? 'Home Delivery'
+                    : 'Take Away'}
                 </button>
               </div>
             </div>

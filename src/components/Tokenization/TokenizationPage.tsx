@@ -12,7 +12,9 @@ import {
   GitBranch,
   Menu,
   Package,
-  Calculator,
+  Bike,
+  Zap,
+  Eye,
   ArrowRight,
   Ticket,
   UtensilsCrossed,
@@ -20,6 +22,11 @@ import {
 } from 'lucide-react';
 import { useBilling } from '../../context/useBilling';
 import StackedComboDeck, { type ComboDeckSlide } from '../StackedComboDeck';
+import {
+  TakeawayBagIllustration,
+  DeliveryScooterIllustration,
+} from './ParcelDeliveryArtwork';
+import friedChickenPlatter from '../../assets/products/fried_chicken/fried_chicken_2pcs.jpg';
 import { useSyncedComboTick } from '../../utils/comboSyncTick';
 import {
   PAYMENT_MODES,
@@ -113,6 +120,7 @@ export default function TokenizationPage({
     startAddingExtraToToken,
     startNewPosDineInToken,
     startNewPosTakeAwayOrder,
+    startNewPosHomeDeliveryOrder,
   } = useBilling();
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -157,14 +165,23 @@ export default function TokenizationPage({
 
   const curr = storeSettings?.currencySymbol || '₹';
 
+  const [simMode, setSimMode] = useState<'take-away' | 'home-delivery'>('take-away');
   const [simQty, setSimQty] = useState(1);
   const [simSubtotal, setSimSubtotal] = useState(199);
-  const simParcelFee = parcelConfig.enabled
-    ? simQty <= 1
-      ? parcelConfig.singleItemCharge
-      : parcelConfig.multiItemCharge
-    : 0;
-  const simTotal = roundCurrency(simSubtotal + simParcelFee);
+  const simParcelFee =
+    (simMode === 'take-away' || Boolean(parcelConfig.deliveryIncludeParcel)) && parcelConfig.enabled
+      ? simQty <= 1
+        ? parcelConfig.singleItemCharge
+        : parcelConfig.multiItemCharge
+      : 0;
+  const freeThreshold = Number(parcelConfig.freeDeliveryAbove || 0);
+  const simIsFreeDelivery =
+    simMode === 'home-delivery' && freeThreshold > 0 && simSubtotal >= freeThreshold;
+  const simDeliveryFee =
+    simMode === 'home-delivery' && parcelConfig.deliveryEnabled !== false && !simIsFreeDelivery
+      ? Number(parcelConfig.homeDeliveryCharge ?? 30)
+      : 0;
+  const simTotal = roundCurrency(simSubtotal + simParcelFee + simDeliveryFee);
 
   const [selectedId, setSelectedId] = useState<string | null>(
     () => heldBills[0]?.id ?? null
@@ -550,7 +567,7 @@ export default function TokenizationPage({
                 ? 'bg-[#C81020] text-white border-[#C81020]'
                 : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950'
             }`}
-            title="Manage Takeaway Parcel charges (1 item vs Multi items)"
+            title="Manage Takeaway Parcel & Home Delivery charges"
           >
             <Package
               size={13}
@@ -560,6 +577,9 @@ export default function TokenizationPage({
               {parcelConfig.enabled
                 ? `Parcel ${curr}${parcelConfig.singleItemCharge}/${curr}${parcelConfig.multiItemCharge}`
                 : 'Parcel Off'}
+              {parcelConfig.deliveryEnabled !== false
+                ? ` · Del ${curr}${parcelConfig.homeDeliveryCharge ?? 30}`
+                : ''}
             </span>
           </button>
 
@@ -607,228 +627,610 @@ export default function TokenizationPage({
         )}
       </AnimatePresence>
 
-      {/* ── Main Content: Takeaway Parcel Rules OR 3-Column Open Tokens ── */}
+      {/* ── Main Content: Full-Width Container-Fluid Parcel & Delivery Rules OR 3-Column Open Tokens ── */}
       {activeFilter === 'parcel' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 bg-gradient-to-br from-[#FFFDFC] via-[#FFF4F6] to-[#FFEBEF]">
           <motion.section
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5"
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-stretch"
           >
-            {/* Pricing Engine Config Card */}
-            <div className="lg:col-span-7 bg-white rounded-3xl border border-[#E5DAC8] p-5 shadow-2xs space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EFE7DA]">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-50 to-amber-50 border border-rose-200 flex items-center justify-center text-[#C81020]">
-                    <Package size={22} />
+            {/* Pricing Engine Config Column (Fluid 8 cols): Takeaway Parcel + Home Delivery Rules */}
+            <div className="xl:col-span-8 flex flex-col gap-4 sm:gap-5 min-w-0">
+              {/* 1. Takeaway Parcel Charge Rules */}
+              <motion.div
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                className="relative bg-white rounded-3xl border border-rose-200/80 shadow-[0_8px_28px_rgba(200,16,32,0.06)] hover:shadow-[0_12px_36px_rgba(200,16,32,0.10)] transition-shadow duration-300 overflow-hidden flex flex-col justify-between"
+              >
+                {/* Header Row */}
+                <div className="px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3 border-b border-rose-100/75">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-50 to-amber-50 border border-rose-200 flex items-center justify-center text-[#DC0914] shadow-2xs shrink-0">
+                      <Package size={21} />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] sm:text-base font-black text-[#1B1717] tracking-tight truncate">
+                        Takeaway Parcel Charge Rules
+                      </h2>
+                      <p className="text-xs text-[#6E645A] font-medium truncate">
+                        Automatically added to Take Away bills based on item count
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="text-base font-black text-[#1B1717]">
-                      Takeaway Parcel Charge Rules
-                    </h2>
-                    <p className="text-xs text-[#6E645A] font-medium">
-                      Automatically added to Take Away bills based on item count
-                    </p>
-                  </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateParcelConfig({ enabled: !parcelConfig.enabled });
-                    notify(!parcelConfig.enabled ? 'Auto Parcel fee enabled' : 'Auto Parcel fee paused');
-                  }}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold border transition cursor-pointer ${
-                    parcelConfig.enabled
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                      : 'bg-gray-100 text-gray-600 border-gray-300'
-                  }`}
-                >
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full ${
-                      parcelConfig.enabled ? 'bg-emerald-500' : 'bg-gray-400'
+                  {/* Interactive Switch Pill */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateParcelConfig({ enabled: !parcelConfig.enabled });
+                      notify(!parcelConfig.enabled ? 'Auto Parcel fee enabled' : 'Auto Parcel fee paused');
+                    }}
+                    className={`inline-flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full text-xs font-extrabold border transition-all duration-300 cursor-pointer ${
+                      parcelConfig.enabled
+                        ? 'bg-emerald-50/90 text-emerald-800 border-emerald-300 shadow-2xs'
+                        : 'bg-gray-100 text-gray-600 border-gray-300'
                     }`}
-                  />
-                  <span>{parcelConfig.enabled ? 'Auto Parcel ON' : 'Auto Parcel OFF'}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Single Item Parcel Fee */}
-                <div className="rounded-2xl border border-amber-200 bg-gradient-to-b from-amber-50/70 to-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-black uppercase">
-                      Single Item (Qty = 1)
-                    </span>
-                    <span className="text-lg font-black text-[#C81020] tabular-nums">
-                      +{curr}{parcelConfig.singleItemCharge}
-                    </span>
-                  </div>
-                  <label className="block">
-                    <span className="text-[11px] font-bold text-[#5D5349]">
-                      Packing Fee Amount ({curr})
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={parcelConfig.singleItemCharge}
-                      onChange={(e) =>
-                        updateParcelConfig({
-                          singleItemCharge: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-white text-sm font-black text-[#1B1717] outline-none focus:border-[#C81020]"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        parcelConfig.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
+                      }`}
                     />
-                  </label>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[0, 5, 10, 15, 20].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => updateParcelConfig({ singleItemCharge: val })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
-                          parcelConfig.singleItemCharge === val
-                            ? 'bg-[#C81020] text-white border-[#C81020]'
-                            : 'bg-white text-gray-700 border-amber-200 hover:border-[#C81020]'
+                    <span>{parcelConfig.enabled ? 'Auto Parcel ON' : 'Auto Parcel OFF'}</span>
+                    <span
+                      className={`relative inline-flex items-center w-9 h-5 rounded-full p-0.5 transition-colors duration-300 ${
+                        parcelConfig.enabled ? 'bg-emerald-500' : 'bg-gray-400'
+                      }`}
+                    >
+                      <motion.span
+                        layout
+                        transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                        className={`w-4 h-4 rounded-full bg-white shadow-sm ${
+                          parcelConfig.enabled ? 'ml-auto' : 'mr-auto'
                         }`}
-                      >
-                        {curr}{val}
-                      </button>
-                    ))}
-                  </div>
+                      />
+                    </span>
+                  </button>
                 </div>
 
-                {/* Multi Item Parcel Fee */}
-                <div className="rounded-2xl border border-rose-200 bg-gradient-to-b from-rose-50/70 to-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-[#C81020] text-[10.5px] font-black uppercase">
-                      Multi Item (Qty &gt; 1)
-                    </span>
-                    <span className="text-lg font-black text-[#C81020] tabular-nums">
-                      +{curr}{parcelConfig.multiItemCharge}
-                    </span>
+                {/* Body Grid: Left 3D Kraft Bag + Single Item Card + Multi Item Card */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
+                  <div className="hidden md:flex md:col-span-3 relative min-h-[188px] overflow-hidden">
+                    <TakeawayBagIllustration />
                   </div>
-                  <label className="block">
-                    <span className="text-[11px] font-bold text-[#5D5349]">
-                      Multi-Pack Box Fee ({curr})
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={parcelConfig.multiItemCharge}
-                      onChange={(e) =>
-                        updateParcelConfig({
-                          multiItemCharge: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl border border-rose-200 bg-white text-sm font-black text-[#1B1717] outline-none focus:border-[#C81020]"
-                    />
-                  </label>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[10, 15, 20, 25, 30].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => updateParcelConfig({ multiItemCharge: val })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
-                          parcelConfig.multiItemCharge === val
-                            ? 'bg-[#C81020] text-white border-[#C81020]'
-                            : 'bg-white text-gray-700 border-rose-200 hover:border-[#C81020]'
-                        }`}
-                      >
-                        {curr}{val}
-                      </button>
-                    ))}
+
+                  <div className="md:col-span-9 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Single Item Parcel Fee */}
+                    <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-[#FFFDF4] via-[#FFF9E6] to-white p-4 space-y-3 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 text-[10.5px] font-black uppercase tracking-wide">
+                          Single Item (Qty = 1)
+                        </span>
+                        <span className="text-xl font-black text-[#DC0914] tabular-nums">
+                          {curr}{parcelConfig.singleItemCharge}
+                        </span>
+                      </div>
+                      <label className="block">
+                        <span className="text-[11px] font-bold text-[#5D5349]">
+                          Packing Fee Amount ({curr})
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={parcelConfig.singleItemCharge}
+                          onChange={(e) =>
+                            updateParcelConfig({
+                              singleItemCharge: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="mt-1.5 w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-white text-sm font-black text-[#1B1717] outline-none focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 transition"
+                        />
+                      </label>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[0, 5, 10, 15, 20].map((val) => {
+                          const active = parcelConfig.singleItemCharge === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => updateParcelConfig({ singleItemCharge: val })}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all duration-200 active:scale-95 cursor-pointer ${
+                                active
+                                  ? 'bg-[#DC0914] text-white border-[#DC0914] shadow-xs'
+                                  : 'bg-white text-gray-700 border-amber-200 hover:border-[#DC0914] hover:text-[#DC0914]'
+                              }`}
+                            >
+                              {curr}{val}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Multi Item Parcel Fee */}
+                    <div className="rounded-2xl border border-rose-200/90 bg-gradient-to-br from-[#FFF8FA] via-[#FFF1F4] to-white p-4 space-y-3 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-1 rounded-full bg-rose-100 text-[#C81020] text-[10.5px] font-black uppercase tracking-wide">
+                          Multi Item (Qty &gt; 1)
+                        </span>
+                        <span className="text-xl font-black text-[#DC0914] tabular-nums">
+                          {curr}{parcelConfig.multiItemCharge}
+                        </span>
+                      </div>
+                      <label className="block">
+                        <span className="text-[11px] font-bold text-[#5D5349]">
+                          Multi-Pack Box Fee ({curr})
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={parcelConfig.multiItemCharge}
+                          onChange={(e) =>
+                            updateParcelConfig({
+                              multiItemCharge: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="mt-1.5 w-full px-3.5 py-2 rounded-xl border border-rose-200 bg-white text-sm font-black text-[#1B1717] outline-none focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 transition"
+                        />
+                      </label>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[10, 15, 20, 25, 30].map((val) => {
+                          const active = parcelConfig.multiItemCharge === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => updateParcelConfig({ multiItemCharge: val })}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all duration-200 active:scale-95 cursor-pointer ${
+                                active
+                                  ? 'bg-[#DC0914] text-white border-[#DC0914] shadow-xs'
+                                  : 'bg-white text-gray-700 border-rose-200 hover:border-[#DC0914] hover:text-[#DC0914]'
+                              }`}
+                            >
+                              {curr}{val}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </motion.div>
+
+              {/* 2. Home Delivery Charge Rules */}
+              <motion.div
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.36, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                className="relative bg-white rounded-3xl border border-rose-200/80 shadow-[0_8px_28px_rgba(200,16,32,0.06)] hover:shadow-[0_12px_36px_rgba(200,16,32,0.10)] transition-shadow duration-300 overflow-hidden flex flex-col justify-between flex-1"
+              >
+                {/* Header Row */}
+                <div className="px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3 border-b border-rose-100/75">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-50 to-orange-50 border border-rose-200 flex items-center justify-center text-[#DC0914] shadow-2xs shrink-0">
+                      <Bike size={21} />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] sm:text-base font-black text-[#1B1717] tracking-tight truncate">
+                        Home Delivery Charge Rules
+                      </h2>
+                      <p className="text-xs text-[#6E645A] font-medium truncate">
+                        Applied to phone/home delivery bills &amp; printed on customer receipt
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Interactive Switch Pill */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextEnabled = !(parcelConfig.deliveryEnabled !== false);
+                      updateParcelConfig({ deliveryEnabled: nextEnabled });
+                      notify(nextEnabled ? 'Home Delivery charge enabled' : 'Home Delivery set to Free');
+                    }}
+                    className={`inline-flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full text-xs font-extrabold border transition-all duration-300 cursor-pointer ${
+                      parcelConfig.deliveryEnabled !== false
+                        ? 'bg-emerald-50/90 text-emerald-800 border-emerald-300 shadow-2xs'
+                        : 'bg-gray-100 text-gray-600 border-gray-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        parcelConfig.deliveryEnabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
+                      }`}
+                    />
+                    <span>
+                      {parcelConfig.deliveryEnabled !== false ? 'Auto Delivery ON' : 'Auto Delivery OFF'}
+                    </span>
+                    <span
+                      className={`relative inline-flex items-center w-9 h-5 rounded-full p-0.5 transition-colors duration-300 ${
+                        parcelConfig.deliveryEnabled !== false ? 'bg-emerald-500' : 'bg-gray-400'
+                      }`}
+                    >
+                      <motion.span
+                        layout
+                        transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                        className={`w-4 h-4 rounded-full bg-white shadow-sm ${
+                          parcelConfig.deliveryEnabled !== false ? 'ml-auto' : 'mr-auto'
+                        }`}
+                      />
+                    </span>
+                  </button>
+                </div>
+
+                {/* Body Grid: Left 3D Scooter Rider + Delivery Charge Highlight Card + Free Delivery Threshold */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-stretch flex-1">
+                  <div className="hidden md:flex md:col-span-3 relative min-h-[188px] overflow-hidden">
+                    <DeliveryScooterIllustration />
+                  </div>
+
+                  <div className="md:col-span-9 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                    {/* Standard Delivery Charge Card */}
+                    <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-[#FFFDF4] via-[#FFF9E6] to-white p-4 flex flex-col justify-between gap-2.5 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 text-[10.5px] font-black uppercase tracking-wide">
+                          Delivery Charge
+                        </span>
+                        <span className="text-[11px] font-bold text-[#6E645A]">
+                          Standard Fee
+                        </span>
+                      </div>
+
+                      <div className="flex items-baseline justify-between gap-2">
+                        <motion.span
+                          key={parcelConfig.homeDeliveryCharge ?? 30}
+                          initial={{ scale: 0.9, opacity: 0.6 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                          className="text-3xl sm:text-[34px] font-black text-[#DC0914] tabular-nums tracking-tight leading-none"
+                        >
+                          {curr}{parcelConfig.homeDeliveryCharge ?? 30}
+                        </motion.span>
+                        <input
+                          type="number"
+                          min={0}
+                          aria-label="Standard Delivery Fee"
+                          value={parcelConfig.homeDeliveryCharge ?? 30}
+                          onChange={(e) =>
+                            updateParcelConfig({
+                              homeDeliveryCharge: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-20 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white text-right text-sm font-black text-[#1B1717] outline-none focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 transition tabular-nums"
+                        />
+                      </div>
+
+                      <p className="text-[11px] font-semibold text-[#5D5349]">
+                        Standard Delivery Fee ({curr})
+                      </p>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[0, 20, 30, 40, 50].map((val) => {
+                          const active = (parcelConfig.homeDeliveryCharge ?? 30) === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => updateParcelConfig({ homeDeliveryCharge: val })}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all duration-200 active:scale-95 cursor-pointer ${
+                                active
+                                  ? 'bg-[#DC0914] text-white border-[#DC0914] shadow-xs'
+                                  : 'bg-white text-gray-700 border-amber-200 hover:border-[#DC0914] hover:text-[#DC0914]'
+                              }`}
+                            >
+                              {val === 0 ? 'Free' : `${curr}${val}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Free Delivery Threshold & Include Parcel Packing Toggle */}
+                    <div className="rounded-2xl border border-rose-200/90 bg-gradient-to-br from-[#FFF8FA] via-[#FFF1F4] to-white p-4 flex flex-col justify-between gap-2.5 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-1 rounded-full bg-rose-100 text-[#C81020] text-[10.5px] font-black uppercase tracking-wide">
+                          Free Delivery Above
+                        </span>
+                        <span className="text-[11px] font-black text-emerald-700 tabular-nums">
+                          {Number(parcelConfig.freeDeliveryAbove || 0) > 0
+                            ? `≥ ${curr}${parcelConfig.freeDeliveryAbove}`
+                            : 'Always Charge'}
+                        </span>
+                      </div>
+
+                      <label className="block">
+                        <span className="text-[11px] font-bold text-[#5D5349]">
+                          Min Bill for Free Delivery ({curr}, 0 = off)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={parcelConfig.freeDeliveryAbove ?? 0}
+                          onChange={(e) =>
+                            updateParcelConfig({
+                              freeDeliveryAbove: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="mt-1.5 w-full px-3.5 py-2 rounded-xl border border-rose-200 bg-white text-sm font-black text-[#1B1717] outline-none focus:border-[#DC0914] focus:ring-2 focus:ring-rose-100 transition"
+                        />
+                      </label>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {[0, 299, 499, 999].map((val) => {
+                            const active = (parcelConfig.freeDeliveryAbove ?? 0) === val;
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => updateParcelConfig({ freeDeliveryAbove: val })}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all duration-200 active:scale-95 cursor-pointer ${
+                                  active
+                                    ? 'bg-[#DC0914] text-white border-[#DC0914] shadow-xs'
+                                    : 'bg-white text-gray-700 border-rose-200 hover:border-[#DC0914] hover:text-[#DC0914]'
+                                }`}
+                              >
+                                {val === 0 ? 'Off' : `${curr}${val}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateParcelConfig({
+                              deliveryIncludeParcel: !parcelConfig.deliveryIncludeParcel,
+                            })
+                          }
+                          className={`w-full px-3 py-1.5 rounded-full text-[11px] font-extrabold border transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
+                            parcelConfig.deliveryIncludeParcel
+                              ? 'bg-amber-100 text-amber-950 border-amber-400 shadow-2xs'
+                              : 'bg-white text-gray-700 border-rose-200 hover:border-[#DC0914] hover:text-[#DC0914]'
+                          }`}
+                          title="Also add Takeaway Parcel packing fee on Home Delivery orders"
+                        >
+                          <span>{parcelConfig.deliveryIncludeParcel ? '✓ + Parcel Fee Included' : '+ Add Parcel Fee'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
             </div>
 
-            {/* Live Parcel Billing Simulator & Quick Launch */}
-            <div className="lg:col-span-5 bg-gradient-to-br from-[#1b1b1b] via-[#241919] to-[#2e1014] text-white rounded-3xl p-5 shadow-xl flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-bk-gold">
-                    <Calculator size={14} />
-                    Live Parcel Fee Simulator
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-gray-200">
-                    Instant Preview
+            {/* Live Charge Simulator & Quick Launch (Fluid 4 cols, Full Height + Dark Crimson Gradient) */}
+            <motion.div
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.36, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+              className="xl:col-span-4 relative overflow-hidden bg-gradient-to-br from-[#1C0B0C] via-[#3A080E] to-[#980511] text-white rounded-3xl p-5 sm:p-6 shadow-[0_20px_50px_rgba(100,8,16,0.34)] flex flex-col justify-between gap-5 min-w-0"
+            >
+              {/* Soft Ambient Radial Glow + Bottom Waves */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-[#FF2E3B]/25 blur-3xl"
+              />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 420 140"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-32 opacity-40"
+              >
+                <path
+                  d="M0,105 C110,45 250,125 420,40 L420,140 L0,140 Z"
+                  fill="#FF1E2E"
+                  fillOpacity="0.28"
+                />
+                <path
+                  d="M0,122 C135,88 275,135 420,80 L420,140 L0,140 Z"
+                  fill="#F59E0B"
+                  fillOpacity="0.16"
+                />
+              </svg>
+
+              {/* Decorative Crispy Chicken Accent in bottom-right corner */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute -bottom-5 -right-5 w-44 h-44 sm:w-48 sm:h-48 rounded-full overflow-hidden opacity-90 shadow-[0_0_40px_rgba(0,0,0,0.65)] ring-4 ring-white/10"
+                style={{
+                  maskImage: 'radial-gradient(circle at 65% 65%, rgba(0,0,0,1) 42%, rgba(0,0,0,0) 74%)',
+                  WebkitMaskImage: 'radial-gradient(circle at 65% 65%, rgba(0,0,0,1) 42%, rgba(0,0,0,0) 74%)',
+                }}
+              >
+                <img
+                  src={friedChickenPlatter}
+                  alt=""
+                  className="w-full h-full object-cover scale-110"
+                />
+              </div>
+
+              <div className="relative z-10 space-y-4">
+                {/* Simulator Header */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-amber-400/20 border border-amber-300/35 flex items-center justify-center shrink-0">
+                      <Zap size={14} className="text-amber-300 fill-amber-300" />
+                    </span>
+                    <span className="text-sm font-black tracking-tight text-white truncate">
+                      Live Charge Simulator
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/12 border border-white/15 text-[10.5px] font-bold text-rose-100 shrink-0 backdrop-blur-xs">
+                    <span>Instant Preview</span>
+                    <Eye size={11.5} className="text-white/80" />
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div className="bg-white/10 rounded-2xl p-3">
-                    <p className="text-[10.5px] font-bold text-gray-300">Parcel Qty</p>
-                    <div className="flex items-center justify-between mt-1.5">
+                {/* Smooth Spring Mode Switch Pill */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-black/40 border border-white/12">
+                  <button
+                    type="button"
+                    onClick={() => setSimMode('take-away')}
+                    className={`relative py-2 px-3 rounded-full text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      simMode === 'take-away' ? 'text-white' : 'text-rose-100/75 hover:text-white'
+                    }`}
+                  >
+                    {simMode === 'take-away' && (
+                      <motion.span
+                        layoutId="parcelSimModePill"
+                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                        className="absolute inset-0 rounded-full bg-gradient-to-r from-[#FF1E2D] to-[#C80914] shadow-[0_4px_14px_rgba(220,9,20,0.45)]"
+                      />
+                    )}
+                    <Package size={13.5} className="relative z-10 shrink-0" />
+                    <span className="relative z-10 truncate">Takeaway Parcel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimMode('home-delivery')}
+                    className={`relative py-2 px-3 rounded-full text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      simMode === 'home-delivery' ? 'text-white' : 'text-rose-100/75 hover:text-white'
+                    }`}
+                  >
+                    {simMode === 'home-delivery' && (
+                      <motion.span
+                        layoutId="parcelSimModePill"
+                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                        className="absolute inset-0 rounded-full bg-gradient-to-r from-[#FF1E2D] to-[#C80914] shadow-[0_4px_14px_rgba(220,9,20,0.45)]"
+                      />
+                    )}
+                    <Bike size={13.5} className="relative z-10 shrink-0" />
+                    <span className="relative z-10 truncate">Home Delivery</span>
+                  </button>
+                </div>
+
+                {/* Qty & Subtotal Glass Cards */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3">
+                    <p className="text-[11px] font-bold text-rose-100/80">Order Qty</p>
+                    <div className="flex items-center justify-between mt-2">
                       <button
                         type="button"
                         onClick={() => setSimQty((q) => Math.max(1, q - 1))}
-                        className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 font-black cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 font-black cursor-pointer transition active:scale-90"
                       >
                         -
                       </button>
-                      <span className="text-lg font-black tabular-nums">{simQty}</span>
+                      <span className="text-xl font-black tabular-nums">{simQty}</span>
                       <button
                         type="button"
                         onClick={() => setSimQty((q) => q + 1)}
-                        className="w-7 h-7 rounded-lg bg-[#C81020] hover:bg-red-600 font-black cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-gradient-to-r from-[#FF1E2D] to-[#C80914] hover:brightness-110 font-black cursor-pointer shadow-sm transition active:scale-90"
                       >
                         +
                       </button>
                     </div>
                   </div>
 
-                  <div className="bg-white/10 rounded-2xl p-3">
-                    <p className="text-[10.5px] font-bold text-gray-300">Items Subtotal</p>
-                    <input
-                      type="number"
-                      min={0}
-                      value={simSubtotal}
-                      onChange={(e) => setSimSubtotal(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1.5 w-full bg-black/30 border border-white/15 rounded-lg px-2.5 py-1 text-sm font-black text-white outline-none focus:border-bk-gold"
-                    />
+                  <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3">
+                    <p className="text-[11px] font-bold text-rose-100/80">Items Subtotal</p>
+                    <div className="mt-2 flex items-center bg-black/35 border border-white/15 rounded-xl px-2.5 py-1.5 focus-within:border-amber-400 transition">
+                      <span className="text-sm font-black text-amber-300 mr-1">{curr}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={simSubtotal}
+                        onChange={(e) => setSimSubtotal(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full bg-transparent text-base font-black text-white outline-none tabular-nums"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-black/30 border border-white/10 p-3.5 space-y-2 text-xs">
-                  <div className="flex justify-between text-gray-300">
+                {/* Live Calculation Breakdown Box */}
+                <div className="rounded-2xl bg-black/38 backdrop-blur-sm border border-white/12 p-4 space-y-2.5 text-xs">
+                  <div className="flex justify-between text-rose-50/90">
                     <span>Food Items ({simQty} qty)</span>
-                    <span className="font-bold tabular-nums">
+                    <span className="font-extrabold tabular-nums">
                       {curr}{simSubtotal.toFixed(2)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-amber-300">
-                    <span>
-                      Parcel Charge ({simQty === 1 ? 'Single Item' : 'Multi Items'})
-                    </span>
-                    <span className="font-extrabold tabular-nums">
-                      +{curr}{simParcelFee.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="border-t border-white/15 pt-2 flex justify-between text-base font-black text-white">
+                  <AnimatePresence initial={false}>
+                    {(simMode === 'take-away' || simParcelFee > 0) && (
+                      <motion.div
+                        key="sim-parcel-row"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="flex justify-between text-amber-300 overflow-hidden"
+                      >
+                        <span>
+                          Parcel Charge ({simQty === 1 ? 'Single Item' : 'Multi Items'})
+                        </span>
+                        <span className="font-extrabold tabular-nums">
+                          +{curr}{simParcelFee.toFixed(2)}
+                        </span>
+                      </motion.div>
+                    )}
+                    {simMode === 'home-delivery' && (
+                      <motion.div
+                        key="sim-delivery-row"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="flex justify-between text-orange-300 overflow-hidden"
+                      >
+                        <span>
+                          Home Delivery Charge
+                          {simIsFreeDelivery ? ' (Free above threshold)' : ''}
+                        </span>
+                        <span className="font-extrabold tabular-nums">
+                          {simDeliveryFee > 0
+                            ? `+${curr}${simDeliveryFee.toFixed(2)}`
+                            : `${curr}0.00`}
+                        </span>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <div className="border-t border-white/15 pt-2.5 flex justify-between items-baseline text-base sm:text-lg font-black text-white">
                     <span>Customer Total Bill</span>
-                    <span className="text-bk-gold tabular-nums">
+                    <motion.span
+                      key={simTotal}
+                      initial={{ scale: 0.94, opacity: 0.7 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.2 }}
+                      className="text-amber-400 tabular-nums text-xl"
+                    >
                       {curr}{simTotal.toFixed(2)}
-                    </span>
+                    </motion.span>
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onNavigateToBilling();
-                  startNewPosTakeAwayOrder();
-                }}
-                className="btn-sheen w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#E4212B] to-[#B00610] hover:brightness-110 text-white text-sm font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer active:scale-95 transition"
-              >
-                <Package size={16} />
-                <span>New Takeaway Parcel Bill</span>
-                <ArrowRight size={15} />
-              </button>
-            </div>
+              {/* Action Launch Buttons */}
+              <div className="relative z-10 space-y-2.5 pt-1 pb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigateToBilling();
+                    startNewPosHomeDeliveryOrder();
+                  }}
+                  className="btn-sheen w-full py-3 px-4 rounded-full bg-gradient-to-r from-[#FF2433] via-[#E10914] to-[#B00610] hover:brightness-110 text-white text-sm font-black flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(225,9,20,0.48)] cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  <Bike size={16} />
+                  <span>New Home Delivery Bill</span>
+                  <ArrowRight size={15} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigateToBilling();
+                    startNewPosTakeAwayOrder();
+                  }}
+                  className="w-full py-2.5 px-4 rounded-full bg-black/40 hover:bg-black/55 border border-white/20 text-white text-xs font-extrabold flex items-center justify-center gap-2 backdrop-blur-xs cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  <Package size={14} />
+                  <span>New Takeaway Parcel Bill</span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </motion.div>
           </motion.section>
         </div>
       ) : (

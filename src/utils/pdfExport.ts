@@ -34,9 +34,15 @@ export async function generateInvoicePdf(
   const totalQty = (order.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   const tokenNo = order.tokenNo ?? parseInvoiceNo(order.invoiceNo)?.seq ?? order.invoiceNo;
   const parcelAmt =
-    order.orderType === 'take-away' ? Number(order.parcelCharge || 0) : 0;
+    order.orderType === 'take-away' || order.orderType === 'home-delivery'
+      ? Number(order.parcelCharge || 0)
+      : 0;
+  const deliveryAmt =
+    order.orderType === 'home-delivery' ? Number(order.deliveryCharge || 0) : 0;
   const orderModeText =
-    order.orderType === 'take-away'
+    order.orderType === 'home-delivery'
+      ? 'Home Delivery'
+      : order.orderType === 'take-away'
       ? 'Take Away · Parcel'
       : order.tableName
       ? `Dine In · ${order.tableName}`
@@ -99,19 +105,22 @@ export async function generateInvoicePdf(
         </svg>
       </div>
 
-      <div style="display: flex; justify-content: space-between; align-items: flex-end; padding: 8px 0 10px 0; border-bottom: 1.5px solid #000000;">
-        <div style="text-align: left;">
-          <div style="font-size: 11px; font-weight: 700; color: #000000;">Billed to</div>
-          <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${order.customerName || 'Walk-in Customer'}</div>
+      <div style="padding: 8px 0 10px 0; border-bottom: 1.5px solid #000000;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+          <div style="text-align: left; flex: 1; min-width: 0;">
+            <div style="font-size: 11px; font-weight: 700; color: #000000;">Billed to</div>
+            <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px; word-break: break-word; overflow-wrap: anywhere;">${order.customerName || 'Walk-in Customer'}</div>
+          </div>
+          <div style="text-align: right; flex-shrink: 0;">
+            ${order.customerPhone
+              ? `<div style="font-size: 11px; font-weight: 700; color: #000000;">Phone</div>
+                 <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${order.customerPhone}</div>`
+              : `<div style="font-size: 11px; font-weight: 700; color: #000000;">Payment</div>
+                 <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${order.paymentMode}</div>`
+            }
+          </div>
         </div>
-        <div style="text-align: right;">
-          ${order.customerPhone
-            ? `<div style="font-size: 11px; font-weight: 700; color: #000000;">Phone</div>
-               <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${order.customerPhone}</div>`
-            : `<div style="font-size: 11px; font-weight: 700; color: #000000;">Payment</div>
-               <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${order.paymentMode}</div>`
-          }
-        </div>
+        ${order.deliveryAddress ? `<div style="margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(0,0,0,0.35); text-align: left;"><div style="font-size: 10.5px; font-weight: 700; color: #000000;">Address</div><div style="font-size: 11.5px; font-weight: 800; color: #000000; margin-top: 2px; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere;">${order.deliveryAddress}</div></div>` : ''}
       </div>
 
       <table style="width: 100%; border-collapse: collapse; margin-top: 4px;">
@@ -160,6 +169,12 @@ export async function generateInvoicePdf(
       <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; color: #000000; margin-top: 4px;">
         <span style="font-weight: 700; color: #000000;">Parcel Charge</span>
         <span>+${curr}${parcelAmt.toFixed(2)}</span>
+      </div>` : ''}
+
+      ${deliveryAmt > 0 ? `
+      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; color: #000000; margin-top: 4px;">
+        <span style="font-weight: 700; color: #000000;">Delivery Charge</span>
+        <span>+${curr}${deliveryAmt.toFixed(2)}</span>
       </div>` : ''}
 
       <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; font-weight: 900; color: #000000; margin-top: 10px; padding: 8px 0; border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000;">

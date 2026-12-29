@@ -212,15 +212,13 @@ export default function StackedComboDeck({
           }`}
         >
           {activeSlide?.image ? (
-            <div className="w-full h-full animate-image-focus">
-              <img
-                src={activeSlide.image}
-                alt={activeSlide.label}
-                loading="eager"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <img
+              src={activeSlide.image}
+              alt={activeSlide.label}
+              loading="eager"
+              decoding="sync"
+              className="w-full h-full object-cover"
+            />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-amber-50 via-white to-rose-50 flex items-center justify-center text-[#DC0914]/70">
               <UtensilsCrossed size={spec.iconSize} />

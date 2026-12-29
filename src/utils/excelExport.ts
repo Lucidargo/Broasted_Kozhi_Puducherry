@@ -13,6 +13,15 @@ export function exportOrdersToExcel(orders: Order[], filename = 'BK_Orders.xlsx'
         Date: idx === 0 ? new Date(order.date).toLocaleString() : '',
         Customer: idx === 0 ? order.customerName || '-' : '',
         'Customer Phone': idx === 0 ? order.customerPhone || '-' : '',
+        'Order Mode':
+          idx === 0
+            ? order.orderType === 'home-delivery'
+              ? 'Home Delivery'
+              : order.orderType === 'take-away'
+              ? 'Take Away'
+              : 'Dine In'
+            : '',
+        'Delivery Address': idx === 0 ? order.deliveryAddress || '-' : '',
         Payment: idx === 0 ? order.paymentMode : '',
         'Cash Paid': idx === 0 ? cash : '',
         'UPI Paid': idx === 0 ? upi : '',
@@ -23,6 +32,8 @@ export function exportOrdersToExcel(orders: Order[], filename = 'BK_Orders.xlsx'
         'Unit Price': item.unitPrice,
         Amount: item.unitPrice * item.qty,
         Subtotal: idx === 0 ? Number(order.subtotal ?? order.total ?? 0) : '',
+        'Parcel Charge': idx === 0 ? Number(order.parcelCharge || 0) : '',
+        'Delivery Charge': idx === 0 ? Number(order.deliveryCharge || 0) : '',
         Discount: idx === 0 ? discountAmt : '',
         'Order Total': idx === 0 ? order.total : '',
       });

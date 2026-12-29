@@ -24,6 +24,7 @@ import {
   ReceiptText,
   UtensilsCrossed,
   Package,
+  Bike,
   Ticket,
 } from 'lucide-react';
 import { useBilling } from '../context/useBilling';
@@ -41,9 +42,10 @@ import {
 import type { Order } from '../types/billing';
 
 type OrdersPeriod = 'Today' | 'Yesterday' | 'All' | 'Updated' | 'Custom';
-type OrderModeFilter = 'All' | 'dine-in' | 'take-away';
+type OrderModeFilter = 'All' | 'dine-in' | 'take-away' | 'home-delivery';
 
-function resolveOrderMode(o: Order): 'dine-in' | 'take-away' {
+function resolveOrderMode(o: Order): 'dine-in' | 'take-away' | 'home-delivery' {
+  if (o.orderType === 'home-delivery') return 'home-delivery';
   return o.orderType || (Number(o.parcelCharge || 0) > 0 ? 'take-away' : 'dine-in');
 }
 
@@ -456,13 +458,14 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
             </button>
           </div>
 
-          {/* Order Mode Filteration (All / Dine In / Take Away) */}
+          {/* Order Mode Filteration (All / Dine In / Take Away / Home Delivery) */}
           <div className="flex items-center gap-1 bg-[#fffaf2] p-1 rounded-xl border border-bk-gold/35 shrink-0">
             {(
               [
                 { id: 'All', label: 'All Modes', icon: Filter },
                 { id: 'dine-in', label: 'Dine In', icon: UtensilsCrossed },
                 { id: 'take-away', label: 'Take Away', icon: Package },
+                { id: 'home-delivery', label: 'Delivery', icon: Bike },
               ] as const
             ).map((modeOpt) => {
               const IconComp = modeOpt.icon;
@@ -478,6 +481,8 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                         ? 'bg-emerald-600 text-white shadow-sm'
                         : modeOpt.id === 'take-away'
                         ? 'bg-amber-600 text-white shadow-sm'
+                        : modeOpt.id === 'home-delivery'
+                        ? 'bg-orange-600 text-white shadow-sm'
                         : 'bg-[#1f1f1f] text-white shadow-sm'
                       : 'text-bk-charcoal/70 hover:text-bk-charcoal hover:bg-white'
                   }`}
@@ -590,7 +595,17 @@ export default function RecentOrders({ onView, onToggleSidebar, onEditOrder }: R
                         </td>
 
                         <td className="px-4 py-3 whitespace-nowrap border-b border-gray-100">
-                          {resolveOrderMode(o) === 'take-away' ? (
+                          {resolveOrderMode(o) === 'home-delivery' ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-orange-50 text-orange-950 border border-orange-200 px-2.5 py-1 rounded-full">
+                              <Bike size={11.5} className="text-orange-700 shrink-0" />
+                              <span>Delivery</span>
+                              {Number(o.deliveryCharge || 0) > 0 && (
+                                <span className="text-[10px] font-black text-[#DC0914]">
+                                  +₹{formatShortAmount(Number(o.deliveryCharge))}
+                                </span>
+                              )}
+                            </span>
+                          ) : resolveOrderMode(o) === 'take-away' ? (
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full">
                               <Package size={11.5} className="text-amber-700 shrink-0" />
                               <span>Take Away</span>

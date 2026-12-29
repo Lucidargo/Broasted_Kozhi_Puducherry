@@ -245,10 +245,12 @@ export default function Sidebar({
       },
       {
         id: 'parcel',
-        label: 'Takeaway Parcel',
+        label: 'Parcel & Delivery',
         icon: Package,
         badge: parcelConfig.enabled
           ? `₹${parcelConfig.singleItemCharge}/${parcelConfig.multiItemCharge}`
+          : parcelConfig.deliveryEnabled !== false
+          ? `Del ₹${parcelConfig.homeDeliveryCharge ?? 30}`
           : 'Off',
       },
     ];
@@ -691,36 +693,22 @@ export default function Sidebar({
                                       strokeDasharray="3 2.5"
                                     />
                                   )}
-                                  <motion.path
+                                  <path
                                     d="M 2,0 Q 2,14 14,14"
                                     fill="none"
                                     stroke={subActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={subActive ? '1.65' : '1.2'}
                                     strokeDasharray={subActive ? '3 2' : undefined}
-                                    animate={
-                                      subActive
-                                        ? { strokeDashoffset: [0, -10] }
-                                        : undefined
-                                    }
-                                    transition={
-                                      subActive
-                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
-                                        : undefined
-                                    }
+                                    className={subActive ? 'animate-sidebar-dash' : undefined}
                                   />
-                                  <motion.path
+                                  <path
                                     d="M 10,10.5 L 14.5,14 L 10,17.5"
                                     fill="none"
                                     stroke={subActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={subActive ? '1.75' : '1.2'}
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
-                                    animate={subActive ? { x: [0, 1.5, 0] } : undefined}
-                                    transition={
-                                      subActive
-                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
-                                        : undefined
-                                    }
+                                    className={subActive ? 'animate-sidebar-arrow' : undefined}
                                   />
                                 </svg>
 
@@ -805,36 +793,22 @@ export default function Sidebar({
                                       strokeDasharray="3 2.5"
                                     />
                                   )}
-                                  <motion.path
+                                  <path
                                     d="M 2,0 Q 2,14 14,14"
                                     fill="none"
                                     stroke={subActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={subActive ? '1.65' : '1.2'}
                                     strokeDasharray={subActive ? '3 2' : undefined}
-                                    animate={
-                                      subActive
-                                        ? { strokeDashoffset: [0, -10] }
-                                        : undefined
-                                    }
-                                    transition={
-                                      subActive
-                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
-                                        : undefined
-                                    }
+                                    className={subActive ? 'animate-sidebar-dash' : undefined}
                                   />
-                                  <motion.path
+                                  <path
                                     d="M 10,10.5 L 14.5,14 L 10,17.5"
                                     fill="none"
                                     stroke={subActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={subActive ? '1.75' : '1.2'}
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
-                                    animate={subActive ? { x: [0, 1.5, 0] } : undefined}
-                                    transition={
-                                      subActive
-                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
-                                        : undefined
-                                    }
+                                    className={subActive ? 'animate-sidebar-arrow' : undefined}
                                   />
                                 </svg>
 
@@ -923,36 +897,22 @@ export default function Sidebar({
                                       strokeDasharray="3 2.5"
                                     />
                                   )}
-                                  <motion.path
+                                  <path
                                     d="M 2,0 Q 2,14 14,14"
                                     fill="none"
                                     stroke={catActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={catActive ? '1.65' : '1.2'}
                                     strokeDasharray={catActive ? '3 2' : undefined}
-                                    animate={
-                                      catActive
-                                        ? { strokeDashoffset: [0, -10] }
-                                        : undefined
-                                    }
-                                    transition={
-                                      catActive
-                                        ? { duration: 0.65, repeat: Infinity, ease: 'linear' }
-                                        : undefined
-                                    }
+                                    className={catActive ? 'animate-sidebar-dash' : undefined}
                                   />
-                                  <motion.path
+                                  <path
                                     d="M 10,10.5 L 14.5,14 L 10,17.5"
                                     fill="none"
                                     stroke={catActive ? '#DC0914' : '#D4C2C5'}
                                     strokeWidth={catActive ? '1.75' : '1.2'}
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
-                                    animate={catActive ? { x: [0, 1.5, 0] } : undefined}
-                                    transition={
-                                      catActive
-                                        ? { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }
-                                        : undefined
-                                    }
+                                    className={catActive ? 'animate-sidebar-arrow' : undefined}
                                   />
                                 </svg>
 

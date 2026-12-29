@@ -281,23 +281,39 @@ export default function TopItemsTable({
   return (
     <>
       <div
-        className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-bk-gold/25 hover:border-rose-300 hover:shadow-md transition-all duration-300 animate-fadeSlideUp w-full flex flex-col justify-between"
+        className="bg-white rounded-2xl shadow-sm border border-rose-100 hover:border-rose-300 hover:shadow-md transition-all duration-300 animate-fadeSlideUp w-full flex flex-col justify-between overflow-hidden"
         style={{ animationDelay: '260ms' }}
       >
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shrink-0">
-              <Trophy size={14} />
+        {/* Curved Crimson Header Banner */}
+        <div className="relative bg-gradient-to-r from-[#EA1D2A] via-[#CF0A17] to-[#9E040F] px-4 py-3 text-white flex items-center justify-between gap-2 overflow-hidden">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 420 76"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          >
+            <path
+              d="M170,76 C245,20 330,14 420,56 L420,76 Z"
+              fill="#FFFFFF"
+              fillOpacity="0.14"
+            />
+            <path
+              d="M250,76 C315,28 370,16 420,6 L420,76 Z"
+              fill="#FFFFFF"
+              fillOpacity="0.09"
+            />
+          </svg>
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Trophy size={15.5} className="text-amber-300" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-bk-charcoal text-sm sm:text-base leading-tight">
+            <div className="min-w-0">
+              <h3 className="font-black text-white text-[14.5px] leading-tight truncate">
                 Top Selling Items
               </h3>
-              {allRankedItems.length > 0 && (
-                <p className="text-[10px] font-bold text-gray-400">
-                  {allRankedItems.length} item{allRankedItems.length === 1 ? '' : 's'} · {totalQtyAll} sold
-                </p>
-              )}
+              <p className="text-[10px] text-rose-100 font-semibold truncate">
+                {allRankedItems.length} item{allRankedItems.length === 1 ? '' : 's'} · {totalQtyAll} sold
+              </p>
             </div>
           </div>
 
@@ -305,26 +321,32 @@ export default function TopItemsTable({
             type="button"
             onClick={() => openFullDetails()}
             disabled={allRankedItems.length === 0}
-            className="text-[11px] font-bold text-gray-600 hover:text-[#DC0914] disabled:opacity-45 bg-bk-cream hover:bg-rose-50 border border-bk-gold/30 hover:border-rose-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0"
+            className="relative z-10 text-[11px] font-extrabold text-[#CF0A17] bg-white hover:bg-rose-50 disabled:opacity-55 px-3 py-1 rounded-full shadow-xs transition flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>View All</span>
             <ArrowRight size={11} />
           </button>
         </div>
 
+        <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-center">
         {topPreviewItems.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-6 text-center text-gray-400">
             <UtensilsCrossed size={24} className="mb-1.5 opacity-40" />
             <p className="text-xs font-semibold">No top selling items in this period yet.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2.5 my-auto">
+          <div className={`grid ${topPreviewItems.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-2.5 my-auto`}>
             {topPreviewItems.map((item, idx) => {
-              const sharePct = Math.round((item.qty / Math.max(totalQtyAll, 1)) * 100);
               const slides = item.comboSlides;
               const hasComboSlides = Boolean(slides && slides.length > 0);
               const slideIdx = slides && slides.length > 0 ? syncTick % slides.length : 0;
               const activeSlide = slides?.[slideIdx];
+              const medalGradient =
+                idx === 0
+                  ? 'from-[#FCD34D] via-[#F59E0B] to-[#D97706] text-[#663C00]'
+                  : idx === 1
+                  ? 'from-[#E2E8F0] via-[#CBD5E1] to-[#94A3B8] text-[#1E293B]'
+                  : 'from-[#FDBA74] via-[#EA580C] to-[#C2410C] text-white';
 
               return (
                 <button
@@ -332,9 +354,9 @@ export default function TopItemsTable({
                   type="button"
                   onClick={() => openFullDetails(item.key)}
                   title={`Open full details for ${item.name}`}
-                  className="group bg-[#FFFBF7] rounded-xl border border-bk-gold/25 hover:border-rose-300 p-1.5 transition-all hover:shadow-sm hover:-translate-y-0.5 flex flex-col justify-between text-left cursor-pointer"
+                  className="group relative bg-gradient-to-b from-white via-[#FFFDFE] to-[#FFF2F4] rounded-2xl border border-rose-100 hover:border-rose-300 p-1.5 pb-2 transition-all hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between text-left cursor-pointer overflow-hidden"
                 >
-                  <div className="aspect-[16/10] w-full rounded-lg overflow-hidden bg-amber-50 relative">
+                  <div className="aspect-[16/10] w-full rounded-xl overflow-hidden bg-amber-50 relative">
                     {hasComboSlides && activeSlide ? (
                       <AnimatePresence mode="popLayout" initial={false}>
                         <motion.div
@@ -377,22 +399,27 @@ export default function TopItemsTable({
                       </div>
                     )}
 
-                    <span className="absolute top-1 left-1 text-[9px] font-black bg-black/70 text-white px-1.5 py-0.5 rounded-md backdrop-blur-xs">
-                      #{idx + 1} · ×{item.qty}
+                    {/* Rank Medal Circle Badge */}
+                    <span
+                      className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-gradient-to-br ${medalGradient} border-2 border-white shadow-sm flex items-center justify-center text-[10px] font-black`}
+                    >
+                      {idx + 1}
                     </span>
                   </div>
 
-                  <div className="pt-1.5 px-0.5 w-full">
-                    <p className="text-[11px] font-extrabold text-bk-charcoal line-clamp-2 leading-tight min-h-[26px]">
+                  <div className="pt-2 px-1 w-full">
+                    <p className="text-[11px] font-extrabold text-[#1E1415] line-clamp-2 leading-tight min-h-[26px]">
                       {item.name}
                     </p>
-                    <div className="flex items-center justify-between gap-1 mt-1">
-                      <span className="text-xs font-black text-[#DC0914] tabular-nums">
-                        ₹{formatShortAmount(item.revenue)}
+                    <p className="text-xs font-black text-[#E11D2A] tabular-nums mt-0.5">
+                      ₹{formatShortAmount(item.revenue)}
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold bg-[#FFE4E8] text-[#B90813] border border-rose-200/80 px-2 py-0.5 rounded-full tabular-nums">
+                        <ShoppingCart size={9.5} />
+                        <span>{item.qty} Sold</span>
                       </span>
-                      <span className="text-[9.5px] font-black bg-rose-50 text-[#DC0914] border border-rose-200/70 px-1.5 py-0.2 rounded-md tabular-nums">
-                        {sharePct}%
-                      </span>
+                      <TrendingUp size={13} className="text-[#E11D2A] opacity-80 shrink-0" />
                     </div>
                   </div>
                 </button>
@@ -400,6 +427,7 @@ export default function TopItemsTable({
             })}
           </div>
         )}
+        </div>
       </div>
 
       {/* ── Top Selling Items Detailed Modal matching Screenshot ── */}

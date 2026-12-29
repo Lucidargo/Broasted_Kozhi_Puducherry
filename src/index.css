@@ -970,3 +970,33 @@ html[data-css-zoom="true"] .min-h-screen {
     scrollbar-color: rgba(225, 9, 20, 0.42) rgba(252, 236, 239, 0.5);
   }
 }
+
+/* ---------- Sidebar Submenu Dashed Arrow Instant Startup Animations ---------- */
+@keyframes sidebarDashFlow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -10;
+  }
+}
+
+@keyframes sidebarArrowNudge {
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+  50% {
+    transform: translateX(1.5px);
+  }
+}
+
+.animate-sidebar-dash {
+  animation: sidebarDashFlow 0.65s linear infinite;
+}
+
+.animate-sidebar-arrow {
+  animation: sidebarArrowNudge 0.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
