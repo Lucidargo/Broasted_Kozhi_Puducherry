@@ -1317,7 +1317,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(async () => {
     const backupObj = {
       appName: 'Broasted Kozhi Billing',
-      version: '1.0.13',
+      version: '1.0.14',
       exportedAt: new Date().toISOString(),
       orders,
       storeSettings,

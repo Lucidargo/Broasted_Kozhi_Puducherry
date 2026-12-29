@@ -302,12 +302,15 @@ export default function DashboardPage({
           <div className="xl:col-span-4 min-w-0 flex">
             <PaymentBreakdown
               ordersProp={filteredOrders}
+              timeFilterProp={timeFilter}
               onNavigateOrders={onNavigateOrders}
+              onViewOrder={onViewOrder}
             />
           </div>
           <div className="xl:col-span-4 min-w-0 flex">
             <TopItemsTable
               ordersProp={filteredOrders}
+              timeFilterProp={timeFilter}
               onNavigateMenu={onNavigateMenu}
             />
           </div>
